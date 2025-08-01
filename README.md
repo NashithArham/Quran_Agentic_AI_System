@@ -92,15 +92,6 @@ streamlit run app.py
 
 Access at: `http://localhost:8501`
 
-### API Server (FastAPI)
-```bash
-# Start API server
-uv run uvicorn api:app --reload --port 8000
-# OR
-uvicorn api:app --reload --port 8000
-```
-
-API docs at: `http://localhost:8000/docs`
 
 ## 📱 Demo Questions
 
@@ -222,14 +213,9 @@ This project is licensed under the MIT License - see the [LICENSE](LICENSE) file
 
 ## 🔄 Changelog
 
-### Version 2.0.0
+### Version 1.0.0
 - ✅ Complete API integration (no hardcoded data)
 - ✅ Multi-agent LLM architecture
 - ✅ Professional web interface
-
-### Version 1.0.0
-- ✅ Basic multi-agent system
-- ✅ Hardcoded Islamic data
-- ✅ Simple command-line interface
 
 ---
