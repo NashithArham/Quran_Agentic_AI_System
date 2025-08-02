@@ -90,6 +90,8 @@ uv run streamlit run app.py
 streamlit run app.py
 ```
 
+Access at: `http://localhost:8501`
+
 ## 📱 Demo Questions
 
 Try these questions to explore the system:
@@ -214,3 +216,5 @@ This project is licensed under the MIT License - see the [LICENSE](LICENSE) file
 - ✅ Complete API integration (no hardcoded data)
 - ✅ Multi-agent LLM architecture
 - ✅ Professional web interface
+
+---
