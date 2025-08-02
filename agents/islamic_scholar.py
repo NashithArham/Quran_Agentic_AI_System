@@ -127,9 +127,7 @@ Answer their Islamic question with authentic sources and appropriate detail leve
             # Determine if question is about basic Islamic topics
             basic_topic = self._identify_basic_topic(user_input.lower())
             
-            prompt = f"""TASK: Answer the Islamic question comprehensively and on-point.
-
-USER QUESTION: "{user_input}"
+            prompt = f"""You are an Islamic Scholar helping a user who asked: "{user_input}"
 
 RESPONSE GUIDELINES:
 1. Answer exactly what they asked about this Islamic topic
@@ -139,11 +137,22 @@ RESPONSE GUIDELINES:
 5. Connect to broader Islamic principles when relevant to their question
 6. If uncertain about specifics, recommend consulting scholars
 7. Focus on mainstream Islamic understanding
-8. Offer specific follow-up assistance related to their query
 
-FOCUS: Be on-point in addressing their specific Islamic question. Provide comprehensive understanding without adding unrelated topics. Only reference authentic sources - never create fake verses or hadiths.
+RESPONSE FORMAT:
+- Start with "Assalamu alaikum" greeting
+- Answer their specific question thoroughly
+- End with a helpful follow-up section
 
-Answer their Islamic question thoroughly and accurately with proper scholarly guidance."""
+END YOUR RESPONSE WITH:
+---
+Please tell me how I can help you further! I can:
+- Provide more detailed explanations on specific aspects
+- Share relevant Quranic verses or authentic hadiths
+- Discuss practical applications in daily life
+- Answer related Islamic questions
+- Connect you with other Islamic topics
+
+FOCUS: Be on-point in addressing their specific Islamic question. Provide comprehensive understanding without adding unrelated topics. Only reference authentic sources - never create fake verses or hadiths."""
 
             response = self.llm.invoke(prompt)
             return response.content

@@ -331,18 +331,25 @@ class PrayerAssistantAgent:
             else:
                 response_style = "balanced and informative"
             
-            prompt = f"""TASK: Answer the user's prayer question in a {response_style} manner.
+            prompt = f"""You are helping a user who asked: "{user_input}"
 
-USER QUESTION: "{user_input}"
-
-AUTHENTIC DATA (Aladhan API):
+AUTHENTIC PRAYER DATA (Aladhan API):
 City: {prayer_data.get('city', 'Unknown')} | Date: {prayer_data.get('date', 'Today')}
 Fajr: {prayer_data['timings']['Fajr']} | Dhuhr: {prayer_data['timings']['Dhuhr']} | Asr: {prayer_data['timings']['Asr']} | Maghrib: {prayer_data['timings']['Maghrib']} | Isha: {prayer_data['timings']['Isha']}
 
 RESPONSE GUIDELINES:
 {self._get_response_guidelines(is_brief_request, is_detailed_request)}
 
-Answer their specific prayer question appropriately."""
+END YOUR RESPONSE WITH:
+---
+Please tell me how I can help you further! I can:
+- Provide prayer times for other cities
+- Explain prayer methods and Qibla direction
+- Share guidance on prayer timing
+- Help with other Islamic prayer questions
+- Assist with finding local mosques
+
+Answer their specific prayer question appropriately and include the follow-up help section."""
 
             response = self.llm.invoke(prompt)
             return response.content

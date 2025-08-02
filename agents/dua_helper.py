@@ -165,7 +165,7 @@ class DuaHelperAgent:
             response_style = "brief and direct" if is_brief_request else "comprehensive and detailed" if is_detailed_request else "balanced and informative"
             
             # Create structured prompt with clear formatting requirements
-            prompt = f"""You are providing Islamic dua guidance. You must respond with this EXACT structure:
+            prompt = f"""You are an Islamic Dua Assistant helping a user who asked: "{user_input}"
 
 AUTHENTIC DUA PROVIDED:
 - Situation: {dua_data.get('situation', 'General supplication')}
@@ -175,7 +175,7 @@ AUTHENTIC DUA PROVIDED:
 
 OUTPUT EXACTLY THIS FORMAT (copy the structure):
 
-## Dua for {dua_data.get('situation', 'General supplication')}
+## Here's the Dua You Requested
 
 **Arabic:**
 {dua_data.get('arabic', '')}
@@ -184,19 +184,29 @@ OUTPUT EXACTLY THIS FORMAT (copy the structure):
 {dua_data.get('translation', '')}
 
 **When to Use:**
-[Write {response_style} guidance about when and how to recite this dua]
+[Write {response_style} guidance about when and how to recite this dua, specifically addressing their request]
 
 **Spiritual Significance:**
-[Write {response_style} explanation of the Islamic spiritual benefits and context]
+[Write {response_style} explanation of the Islamic spiritual benefits and context relevant to their situation]
 
 **Source:** {dua_data.get('source', 'Authentic Islamic source')}
 
+---
+
+Please tell me how I can help you further! I can:
+- Provide more duas for similar situations
+- Explain the pronunciation or meaning in detail
+- Share related Islamic guidance
+- Help you find verses from the Quran
+- Assist with other Islamic questions
+
 RULES:
 - Keep Arabic and translation text EXACTLY as provided above
-- Write {response_style} explanations for "When to Use" and "Spiritual Significance" sections
+- Write {response_style} explanations that directly address their request
 - Use proper markdown formatting
 - Include authentic Islamic teachings only
-- Never modify the Arabic or translation text"""
+- Never modify the Arabic or translation text
+- Be conversational and helpful in tone"""
 
             response = self.llm.invoke(prompt)
             return response.content
@@ -207,7 +217,7 @@ RULES:
     
     def _format_dua_only(self, dua_data: Dict[str, Any]) -> str:
         """Format authentic dua data with consistent structure when LLM is unavailable."""
-        return f"""## Dua for {dua_data.get('situation', 'Various situations')}
+        return f"""## Here's the Dua You Requested
 
 **Arabic:**
 {dua_data.get('arabic', 'Arabic text not available')}
@@ -220,7 +230,15 @@ This dua can be recited {dua_data.get('situation', 'in various situations')}.
 
 **Source:** {dua_data.get('source', 'Authentic Islamic source')}
 
-May Allah accept your supplication. Ask if you need guidance on when to recite this dua or want to know about other supplications."""
+---
+
+Please tell me how I can help you further! I can:
+- Provide more duas for similar situations
+- Share related Islamic guidance
+- Help you find verses from the Quran
+- Assist with other Islamic questions
+
+May Allah accept your supplication."""
     
     def _handle_category_not_found(self, category: str) -> str:
         """Handle when a category is not found in the service with structured formatting."""

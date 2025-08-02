@@ -238,12 +238,9 @@ class VerseFinderAgent:
                     return self._format_verse_directly(verse_data, context)
                 
                 # Use LLM to provide better context and formatting
-                prompt = f"""TASK: Present this Quranic verse beautifully with context.
+                prompt = f"""You are helping a user who requested: "{user_input}"
 
-USER REQUEST: "{user_input}"
-CONTEXT: {context}
-
-VERSE DATA:
+VERSE DATA PROVIDED:
 - Surah: {verse_data.get('surah_name_english', 'Unknown')} (Surah {verse_data.get('surah', 'Unknown')})
 - Verse: {verse_data.get('ayah', 'Unknown')}
 - Arabic: {verse_data.get('arabic', 'Not available')}
@@ -252,15 +249,22 @@ VERSE DATA:
 
 RESPONSE GUIDELINES:
 1. Start with appropriate Islamic greeting
-2. Present the verse with beautiful formatting
+2. Present the verse with beautiful formatting addressing their specific request
 3. Include both Arabic text and English translation
-4. Add brief context about why this verse is significant
+4. Add brief context about why this verse is significant to their query
 5. Use proper Islamic formatting with emojis
 6. Mention the authentic source (Al-Quran Cloud API)
-7. End with Islamic blessing
-8. Keep response focused and respectful
 
-Provide a beautiful and informative response."""
+END YOUR RESPONSE WITH:
+---
+Please tell me how I can help you further! I can:
+- Find more verses on similar topics
+- Provide detailed explanations of specific verses
+- Search for verses by theme or keyword
+- Share related Quranic guidance
+- Help with other Islamic questions
+
+Keep response focused, respectful, and directly addressing their request."""
 
                 response = self.llm.invoke(prompt)
                 return response.content
