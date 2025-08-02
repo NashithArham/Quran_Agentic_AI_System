@@ -18,12 +18,23 @@ class DuaHelperAgent:
         self.dua_service = DuaService()
     
     def process(self, user_input: str, context: Dict[str, Any] = None) -> Dict[str, Any]:
-        """Process user's dua request using authentic API sources."""
+        """Process user's dua request with direct database search and explicit source citation."""
         try:
             # Extract dua request from user input
             dua_category = self._extract_dua_request(user_input)
             
             if not dua_category:
+                # Instead of showing menu, try direct search first
+                direct_search_result = self._direct_search_for_dua(user_input)
+                if direct_search_result:
+                    response = self._generate_response_with_authentic_data(user_input, direct_search_result)
+                    return {
+                        "agent": self.agent_type,
+                        "response": response,
+                        "confidence": 0.8,
+                        "next_agent": None
+                    }
+                
                 return {
                     "agent": self.agent_type,
                     "response": self._get_general_help(),
@@ -35,6 +46,17 @@ class DuaHelperAgent:
             dua_data = self._get_authentic_dua(dua_category)
             
             if not dua_data or not dua_data.get('success'):
+                # Try direct search as fallback
+                direct_search_result = self._direct_search_for_dua(user_input)
+                if direct_search_result:
+                    response = self._generate_response_with_authentic_data(user_input, direct_search_result)
+                    return {
+                        "agent": self.agent_type,
+                        "response": response,
+                        "confidence": 0.7,
+                        "next_agent": None
+                    }
+                
                 return {
                     "agent": self.agent_type,
                     "response": self._handle_category_not_found(dua_category),
@@ -61,6 +83,77 @@ class DuaHelperAgent:
                 "next_agent": None
             }
     
+    def _direct_search_for_dua(self, user_input: str) -> Optional[Dict[str, Any]]:
+        """Perform direct search for duas in user input without category matching."""
+        try:
+            # Extract potential dua keywords from input
+            search_terms = self._extract_search_terms(user_input.lower())
+            
+            # Try each search term with the dua service
+            for term in search_terms:
+                dua_data = self.dua_service.get_dua_by_category(term)
+                if dua_data and dua_data.get('success'):
+                    dua_data['search_term'] = term
+                    dua_data['found_via_direct_search'] = True
+                    return dua_data
+            
+            # Try broader searches for common situations
+            broader_terms = self._get_broader_search_terms(user_input.lower())
+            for term in broader_terms:
+                dua_data = self.dua_service.get_dua_by_category(term)
+                if dua_data and dua_data.get('success'):
+                    dua_data['search_term'] = term
+                    dua_data['found_via_broad_search'] = True
+                    return dua_data
+            
+            return None
+            
+        except Exception:
+            return None
+    
+    def _extract_search_terms(self, text: str) -> list:
+        """Extract specific search terms from user input."""
+        # Remove common words and extract meaningful terms
+        common_words = {'what', 'dua', 'should', 'i', 'say', 'for', 'when', 'how', 'to', 'can', 'you', 'give', 'me', 'show', 'tell', 'about', 'the', 'a', 'an', 'is', 'are', 'was', 'were', 'before', 'after', 'during', 'while'}
+        
+        # Split and clean words
+        words = re.findall(r'\w+', text.lower())
+        meaningful_words = [word for word in words if word not in common_words and len(word) > 2]
+        
+        # Combine meaningful words for search
+        search_terms = []
+        
+        # Single meaningful words
+        search_terms.extend(meaningful_words[:3])  # Top 3 most relevant
+        
+        # Two-word combinations
+        for i in range(len(meaningful_words) - 1):
+            search_terms.append(f"{meaningful_words[i]} {meaningful_words[i+1]}")
+        
+        return search_terms[:5]  # Limit to top 5 search attempts
+    
+    def _get_broader_search_terms(self, text: str) -> list:
+        """Get broader search terms for common dua situations."""
+        broader_mappings = {
+            'travel': ['travel', 'journey', 'trip'],
+            'morning': ['morning', 'wake', 'start', 'day'],
+            'evening': ['evening', 'night', 'sleep', 'end'],
+            'food': ['food', 'eat', 'meal', 'drink'],
+            'protection': ['protection', 'safety', 'guard', 'shield'],
+            'forgiveness': ['forgiveness', 'sorry', 'mistake', 'sin'],
+            'guidance': ['guidance', 'help', 'direction', 'path'],
+            'health': ['health', 'sick', 'illness', 'cure'],
+            'knowledge': ['knowledge', 'learn', 'study', 'wisdom'],
+            'gratitude': ['thanks', 'grateful', 'appreciate', 'blessing']
+        }
+        
+        broader_terms = []
+        for category, keywords in broader_mappings.items():
+            if any(keyword in text for keyword in keywords):
+                broader_terms.append(category)
+        
+        return broader_terms
+
     def _extract_dua_request(self, text: str) -> Optional[str]:
         """Extract dua category from user input using dynamic keyword mapping."""
         text_lower = text.lower()
@@ -138,7 +231,8 @@ class DuaHelperAgent:
             'marriage': ['marriage', 'wedding', 'spouse', 'partner', 'relationship'],
             'children': ['children', 'child', 'baby', 'offspring', 'kids'],
             'exam': ['exam', 'test', 'study', 'examination', 'knowledge', 'learning'],
-            'job': ['job', 'work', 'employment', 'career', 'profession']
+            'job': ['job', 'work', 'employment', 'career', 'profession'],
+            'mosque': ['mosque', 'masjid', 'enter', 'entering', 'going to mosque', 'prayer hall']
         }
     
     def _get_authentic_dua(self, category: str) -> Dict[str, Any]:
@@ -153,7 +247,7 @@ class DuaHelperAgent:
             }
     
     def _generate_response_with_authentic_data(self, user_input: str, dua_data: Dict[str, Any]) -> str:
-        """Generate LLM response using only authentic dua data from APIs."""
+        """Generate LLM response using only authentic dua data from APIs with explicit source citation."""
         if not self.llm:
             return self._format_dua_only(dua_data)
         
@@ -164,6 +258,13 @@ class DuaHelperAgent:
             
             response_style = "brief and direct" if is_brief_request else "comprehensive and detailed" if is_detailed_request else "balanced and informative"
             
+            # Determine search method for source attribution
+            search_info = ""
+            if dua_data.get('found_via_direct_search'):
+                search_info = f" (Found via direct search for: {dua_data.get('search_term', 'keywords')})"
+            elif dua_data.get('found_via_broad_search'):
+                search_info = f" (Found via broad search for: {dua_data.get('search_term', 'category')})"
+            
             # Create structured prompt with clear formatting requirements
             prompt = f"""You are an Islamic Dua Assistant helping a user who asked: "{user_input}"
 
@@ -172,6 +273,15 @@ AUTHENTIC DUA PROVIDED:
 - Arabic Text: {dua_data.get('arabic', '')}
 - Translation: {dua_data.get('translation', '')}
 - Source: {dua_data.get('source', 'Authentic Islamic source')}
+- Search Method: {search_info}
+
+CRITICAL SOURCE CITATION REQUIREMENTS:
+1. ALWAYS include Arabic text when available
+2. ALWAYS provide exact translation as given
+3. ALWAYS end with explicit source: "✨ Source: [Exact Source Name]"
+4. If from Al-Quran Cloud API, state "✨ Source: Al-Quran Cloud API"
+5. If from multiple sources, list all: "✨ Sources: [Source1], [Source2]"
+6. Never omit source information
 
 OUTPUT EXACTLY THIS FORMAT (copy the structure):
 
@@ -216,7 +326,14 @@ RULES:
             return self._format_dua_only(dua_data)
     
     def _format_dua_only(self, dua_data: Dict[str, Any]) -> str:
-        """Format authentic dua data with consistent structure when LLM is unavailable."""
+        """Format authentic dua data with explicit source citation when LLM is unavailable."""
+        # Determine search method for source attribution
+        search_info = ""
+        if dua_data.get('found_via_direct_search'):
+            search_info = f" (Found via direct search for: {dua_data.get('search_term', 'keywords')})"
+        elif dua_data.get('found_via_broad_search'):
+            search_info = f" (Found via broad search for: {dua_data.get('search_term', 'category')})"
+        
         return f"""## Here's the Dua You Requested
 
 **Arabic:**
@@ -228,7 +345,9 @@ RULES:
 **When to Use:**
 This dua can be recited {dua_data.get('situation', 'in various situations')}.
 
-**Source:** {dua_data.get('source', 'Authentic Islamic source')}
+**Source:** {dua_data.get('source', 'Authentic Islamic source')}{search_info}
+
+✨ **Source**: {dua_data.get('source', 'Authentic Islamic Sources')} via Al-Quran Cloud API
 
 ---
 

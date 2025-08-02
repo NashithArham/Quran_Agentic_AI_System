@@ -27,15 +27,24 @@ class IslamicScholarAgent:
         }
     
     def process(self, user_input: str, state: AppState) -> str:
-        """Process Islamic knowledge requests using authentic sources."""
+        """Process Islamic knowledge requests with strict source adherence."""
         user_input_lower = user_input.lower()
         
         try:
-            # First try to find relevant hadith
+            # Check for specific hadith collection requests (Bukhari, Muslim, etc.)
+            requested_collection = self._extract_specific_collection(user_input_lower)
+            
+            # Extract hadith keywords and topic
             hadith_keywords = self._extract_keywords_for_hadith(user_input_lower)
             
             if hadith_keywords:
-                hadith_data = self._get_authentic_hadith(hadith_keywords[0])
+                # If specific collection requested, enforce it
+                if requested_collection:
+                    hadith_data = self._get_hadith_from_specific_collection(
+                        hadith_keywords[0], requested_collection, user_input
+                    )
+                else:
+                    hadith_data = self._get_authentic_hadith(hadith_keywords[0])
                 
                 if hadith_data:
                     return self._generate_hadith_response_with_authentic_data(user_input, hadith_data)
@@ -45,6 +54,104 @@ class IslamicScholarAgent:
             
         except Exception as e:
             return f"I apologize, I encountered an error while providing Islamic knowledge: {str(e)}. Please try asking about a specific Islamic topic."
+    
+    def _extract_specific_collection(self, text: str) -> str:
+        """Extract specific hadith collection requests from user input."""
+        collection_mappings = {
+            "bukhari": ["bukhari", "sahih bukhari", "sahih al-bukhari"],
+            "muslim": ["muslim", "sahih muslim", "sahih al-muslim"],
+            "tirmidhi": ["tirmidhi", "jami tirmidhi", "sunan tirmidhi"],
+            "abudawud": ["abu dawud", "abu dawood", "sunan abu dawud"],
+            "nasai": ["nasai", "nasa'i", "sunan nasai", "sunan an-nasai"],
+            "ibnmajah": ["ibn majah", "sunan ibn majah"],
+            "muwatta": ["muwatta", "muwatta malik"],
+            "darimi": ["darimi", "sunan darimi"]
+        }
+        
+        for collection, variations in collection_mappings.items():
+            for variation in variations:
+                if variation in text:
+                    return collection
+        
+        return None
+    
+    def _get_hadith_from_specific_collection(self, keyword: str, collection: str, user_input: str) -> Dict[str, Any]:
+        """Get hadith from specific collection with strict filtering."""
+        try:
+            # Get hadith data with collection filter
+            hadith_data = self.hadith_service.get_hadith_by_topic_and_collection(keyword, collection)
+            
+            if hadith_data and hadith_data.get("success"):
+                # Verify the hadith is actually from the requested collection
+                hadith_source = hadith_data.get('source', '').lower()
+                hadith_book = hadith_data.get('book', '').lower()
+                
+                # Strict verification - ensure it's from the exact collection requested
+                if self._verify_collection_match(hadith_source, hadith_book, collection):
+                    return hadith_data
+                else:
+                    # If not from requested collection, try alternative search
+                    return self._search_alternative_collection(keyword, collection, user_input)
+            
+            # If no results, try alternative search
+            return self._search_alternative_collection(keyword, collection, user_input)
+            
+        except Exception as e:
+            # Fallback: inform user about collection availability
+            return self._create_collection_unavailable_response(collection, keyword, str(e))
+    
+    def _verify_collection_match(self, source: str, book: str, requested_collection: str) -> bool:
+        """Verify if the hadith is actually from the requested collection."""
+        collection_identifiers = {
+            "bukhari": ["bukhari", "al-bukhari"],
+            "muslim": ["muslim", "al-muslim"],
+            "tirmidhi": ["tirmidhi"],
+            "abudawud": ["abu dawud", "abu dawood"],
+            "nasai": ["nasai", "nasa'i", "an-nasai"],
+            "ibnmajah": ["ibn majah"],
+            "muwatta": ["muwatta", "malik"],
+            "darimi": ["darimi"]
+        }
+        
+        identifiers = collection_identifiers.get(requested_collection, [])
+        combined_text = f"{source} {book}".lower()
+        
+        return any(identifier in combined_text for identifier in identifiers)
+    
+    def _search_alternative_collection(self, keyword: str, collection: str, user_input: str) -> Dict[str, Any]:
+        """Search for alternative when specific collection doesn't have the hadith."""
+        try:
+            # Get any authentic hadith on the topic
+            general_hadith = self.hadith_service.get_hadith_by_topic(keyword)
+            
+            if general_hadith and general_hadith.get("success"):
+                # Add note about collection availability
+                general_hadith['collection_note'] = (
+                    f"Note: No hadith found in {collection.title()} for this topic. "
+                    f"Showing authentic hadith from {general_hadith.get('source', 'verified source')} instead."
+                )
+                return general_hadith
+            
+            return None
+            
+        except Exception:
+            return None
+    
+    def _create_collection_unavailable_response(self, collection: str, keyword: str, error: str) -> Dict[str, Any]:
+        """Create response when specific collection is unavailable."""
+        return {
+            'success': True,
+            'hadith_text': f"I apologize, but I could not find a hadith about '{keyword}' specifically from {collection.title()}.",
+            'source': f"Collection Search: {collection.title()}",
+            'book': 'API Response',
+            'reference': 'Search Result',
+            'collection_note': (
+                f"The {collection.title()} collection may not contain hadiths on this specific topic, "
+                f"or the API might not have indexed them yet. Try asking for hadiths from other collections "
+                f"like Sahih Bukhari, Sahih Muslim, or simply ask for 'authentic hadiths about {keyword}'."
+            ),
+            'error_details': error
+        }
     
     def _extract_keywords_for_hadith(self, text: str) -> list:
         """Extract keywords that might relate to hadith topics."""
@@ -86,28 +193,38 @@ class IslamicScholarAgent:
             response_style = "brief and direct" if is_brief_request else "comprehensive and detailed" if is_detailed_request else "balanced and informative"
             
             # Create prompt with authentic hadith data only
-            prompt = f"""TASK: Answer the Islamic question in a {response_style} manner with complete accuracy.
+            prompt = f"""TASK: Answer the Islamic question in a {response_style} manner with complete accuracy and explicit source citation.
 
 USER QUESTION: "{user_input}"
 
-AUTHENTIC HADITH (Sunnah.com API):
-Text: {hadith_data.get('hadith_text', '')}
-Source: {hadith_data.get('source', '')} | Book: {hadith_data.get('book', '')}
+AUTHENTIC HADITH DATA:
+Text: {hadith_data.get('hadith_text', hadith_data.get('translation', ''))}
+Arabic: {hadith_data.get('arabic', 'Not available')}
+Source: {hadith_data.get('source', hadith_data.get('collection', ''))} 
+Book: {hadith_data.get('book', '')}
 Reference: {hadith_data.get('reference', '')}
+Collection Match: {hadith_data.get('collection_match', True)}
+Requested Collection: {hadith_data.get('requested_collection', 'Any authentic source')}
 
 RESPONSE GUIDELINES:
 1. Answer exactly what they asked about this Islamic topic
 2. If they want brief info, be concise; if they want details, be comprehensive
 3. Use the authentic hadith text EXACTLY as provided - never modify or paraphrase
-4. Provide accurate Islamic context and teachings from established sources
-5. Include practical applications and guidance when relevant
-6. Connect to broader Islamic principles appropriately
-7. Always cite the authentic source correctly
-8. Offer specific follow-up assistance related to their query
+4. ALWAYS provide explicit source citation: "From [Collection Name]" or "Source: [API Name]"
+5. If collection doesn't match request, acknowledge: "Note: Requested [requested collection] but showing from [actual collection]"
+6. Include Arabic text when available with proper formatting
+7. Provide accurate Islamic context and teachings from established sources
+8. Include practical applications and guidance when relevant
+9. Connect to broader Islamic principles appropriately
+10. Offer specific follow-up assistance related to their query
 
-CRITICAL: Use ONLY the exact hadith text provided. Be factually accurate with all citations and references.
+CRITICAL SOURCE CITATION RULES:
+- Always end with "✨ Source: [Exact Source Name]" 
+- If from Sunnah.com API, state "✨ Source: Sunnah.com API"
+- If specific collection verified, state "✨ Source: [Collection] via Sunnah.com"
+- Never omit source information
 
-FOCUS: Match your response style to what the user requested while maintaining complete authenticity and accuracy.
+FOCUS: Match your response style to what the user requested while maintaining complete authenticity, accuracy, and explicit source attribution.
 
 Answer their Islamic question with authentic sources and appropriate detail level."""
 
@@ -189,16 +306,26 @@ For comprehensive Islamic guidance on this topic, I recommend:
         return self._show_available_topics()
     
     def _format_hadith_only(self, hadith_data: Dict[str, Any]) -> str:
-        """Format authentic hadith without LLM generation."""
+        """Format authentic hadith without LLM generation with explicit source citation."""
+        # Handle collection mismatch if present
+        collection_note = ""
+        if hadith_data.get('collection_match') == False:
+            requested = hadith_data.get('requested_collection', 'Unknown')
+            actual = hadith_data.get('actual_collection', hadith_data.get('collection', 'Unknown'))
+            collection_note = f"\n⚠️ **Collection Note**: Requested {requested} but showing from {actual}\n"
+        
+        arabic_text = hadith_data.get('arabic', '')
+        arabic_section = f"\n**Arabic**: {arabic_text}\n" if arabic_text else ""
+        
         return f"""📚 Authentic Hadith
 
-**Text**: {hadith_data.get('hadith_text', 'Hadith text not available')}
-
-**Source**: {hadith_data.get('source', 'Source not available')}
+**Text**: {hadith_data.get('hadith_text', hadith_data.get('translation', 'Hadith text not available'))}
+{arabic_section}{collection_note}
+**Source**: {hadith_data.get('source', hadith_data.get('collection', 'Source not available'))}
 **Book**: {hadith_data.get('book', 'Book not available')}
 **Reference**: {hadith_data.get('reference', 'Reference not available')}
 
-✨ Source: Authentic Sunnah.com API
+✨ **Source**: {hadith_data.get('collection', 'Authentic Islamic Sources')} via Sunnah.com API
 🤲 May Allah help us follow the guidance of our beloved Prophet (peace be upon him).
 
 💡 Ask for explanation or related hadiths for deeper understanding."""

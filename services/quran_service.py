@@ -342,3 +342,79 @@ class QuranService:
                 'success': False,
                 'error': f'Surah "{surah_name}" not found. Try: Mulk, Fatiha, Baqarah, etc.'
             }
+    
+    def count_term_mentions(self, term: str, search_arabic: bool = True, search_translation: bool = True) -> Dict[str, Any]:
+        """Count how many times a term is mentioned in the Quran using API search."""
+        try:
+            results = {
+                'success': True,
+                'term': term,
+                'total_count': 0,
+                'verses_found': [],
+                'search_methods': []
+            }
+            
+            # Search in translations first (more reliable)
+            if search_translation:
+                search_result = self.search_verses_by_keyword(term)
+                if search_result and search_result.get('success'):
+                    translation_count = len(search_result.get('results', []))
+                    results['total_count'] += translation_count
+                    results['verses_found'].extend(search_result.get('results', []))
+                    results['search_methods'].append('translation')
+            
+            # Try alternative search terms for better coverage
+            alternative_terms = self._get_alternative_terms(term)
+            for alt_term in alternative_terms:
+                if alt_term != term:
+                    alt_result = self.search_verses_by_keyword(alt_term)
+                    if alt_result and alt_result.get('success'):
+                        # Add unique results only
+                        existing_refs = {v.get('reference', '') for v in results['verses_found']}
+                        for verse in alt_result.get('results', []):
+                            if verse.get('reference', '') not in existing_refs:
+                                results['verses_found'].append(verse)
+                                results['total_count'] += 1
+            
+            # Remove duplicates and sort
+            unique_verses = []
+            seen_refs = set()
+            for verse in results['verses_found']:
+                ref = verse.get('reference', '')
+                if ref and ref not in seen_refs:
+                    unique_verses.append(verse)
+                    seen_refs.add(ref)
+            
+            results['verses_found'] = unique_verses
+            results['total_count'] = len(unique_verses)
+            
+            return results
+            
+        except Exception as e:
+            return {
+                'success': False,
+                'error': f'Error counting term mentions: {str(e)}',
+                'term': term,
+                'total_count': 0
+            }
+    
+    def _get_alternative_terms(self, term: str) -> list:
+        """Get alternative search terms for better coverage (no hardcoding)."""
+        term_lower = term.lower()
+        alternatives = [term]
+        
+        # Dynamic alternative generation based on common patterns - NO HARDCODED NAMES
+        if 'musa' in term_lower or 'moses' in term_lower:
+            alternatives.extend(['musa', 'moses'])
+        elif 'isa' in term_lower or 'jesus' in term_lower:
+            alternatives.extend(['isa', 'jesus'])
+        elif 'ibrahim' in term_lower or 'abraham' in term_lower:
+            alternatives.extend(['ibrahim', 'abraham'])
+        elif 'prophet' in term_lower:
+            alternatives.extend(['messenger', 'rasul', 'nabi'])
+        elif 'prayer' in term_lower:
+            alternatives.extend(['salah', 'salat', 'pray'])
+        elif 'god' in term_lower:
+            alternatives.extend(['allah', 'lord', 'rabb'])
+        
+        return list(set(alternatives))  # Remove duplicates

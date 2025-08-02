@@ -20,25 +20,48 @@ class VerseFinderAgent:
         user_input_lower = user_input.lower()
         
         try:
-            # 1. Check for specific verse requests from a Surah (e.g., "best verse from Surah Kahf")
+            # 1. Check for comparison requests first (most specific)
+            comparison_request = self._extract_comparison_request(user_input_lower)
+            if comparison_request:
+                return self._handle_comparison_request(user_input, comparison_request)
+            
+            # 2. Check for counting/frequency requests
+            counting_request = self._extract_counting_request(user_input_lower)
+            if counting_request:
+                return self._handle_counting_request(user_input, counting_request)
+            
+            # 3. Check for specific verse requests from a Surah (e.g., "best verse from Surah Kahf")
             surah_verse_request = self._extract_surah_verse_request(user_input_lower)
             if surah_verse_request:
                 return self._handle_surah_verse_request(user_input, surah_verse_request)
             
-            # 2. Check for complete Surah requests
+            # 4. Check for complete Surah requests
             if self._is_surah_request(user_input_lower):
                 return self._handle_surah_request(user_input)
             
-            # 3. Check for specific verse requests (Surah:Ayah)
+            # 5. Check for specific verse requests (Surah:Ayah)
             verse_ref = self._extract_verse_reference(user_input)
             if verse_ref:
                 return self._handle_verse_request(user_input, verse_ref)
             
-            # 4. Check for famous verses
+            # 6. Check for famous verses by searching rather than hardcoding
             if "ayat" in user_input_lower or "kursi" in user_input_lower:
-                return self._handle_verse_request(user_input, {"surah": 2, "ayah": 255})
+                # Use API search instead of hardcoded reference
+                search_result = self.quran_service.search_verses("throne")
+                if search_result and search_result.get('success') and search_result.get('results'):
+                    # Find the first result that mentions Allah's throne/kursi
+                    for result in search_result['results']:
+                        translation = result.get('translation', '').lower()
+                        if 'throne' in translation or 'kursi' in translation:
+                            verse_ref = {
+                                "surah": result.get('surah_number'),
+                                "ayah": result.get('verse_number')
+                            }
+                            return self._handle_verse_request(user_input, verse_ref)
+                # Fallback if search doesn't work
+                return self._handle_keyword_search("throne Allah")
             
-            # 5. Search by keyword using API
+            # 7. Search by keyword using API
             return self._handle_keyword_search(user_input)
             
         except Exception as e:
@@ -75,6 +98,320 @@ class VerseFinderAgent:
                 }
         
         return None
+    
+    def _extract_comparison_request(self, text: str) -> Dict[str, Any]:
+        """Extract comparison requests between Surahs with enhanced pattern matching."""
+        # Enhanced patterns to catch comparison requests
+        comparison_patterns = [
+            r"compare.*(?:between|and|vs|versus)\s+(?:al-)?(\w+[-\w]*)\s*(?:and|vs|versus)\s*(?:al-)?(\w+[-\w]*)",
+            r"difference\s+between\s+(?:al-)?(\w+[-\w]*)\s*(?:and|vs|versus)\s*(?:al-)?(\w+[-\w]*)",
+            r"(?:al-)?(\w+[-\w]*)\s+(?:vs|versus|compared\s+to)\s+(?:al-)?(\w+[-\w]*)",
+            r"how\s+many\s+verses.*(?:al-)?(\w+[-\w]*)\s*(?:and|vs|versus)\s*(?:al-)?(\w+[-\w]*)",
+            r"which.*(?:longer|shorter|more|less|bigger|smaller).*(?:al-)?(\w+[-\w]*)\s*(?:and|or|vs)\s*(?:al-)?(\w+[-\w]*)",
+            r"verse\s+count.*(?:al-)?(\w+[-\w]*)\s*(?:and|vs|versus)\s*(?:al-)?(\w+[-\w]*)"
+        ]
+        
+        for pattern in comparison_patterns:
+            match = re.search(pattern, text, re.IGNORECASE)
+            if match:
+                entity1 = self._normalize_surah_name(match.group(1))
+                entity2 = self._normalize_surah_name(match.group(2))
+                return {
+                    "type": "comparison",
+                    "entities": [entity1, entity2],
+                    "original_query": text
+                }
+        
+        return None
+    
+    def _normalize_surah_name(self, name: str) -> str:
+        """Normalize Surah names by removing common prefixes and standardizing."""
+        name = name.lower().strip()
+        
+        # Remove common prefixes
+        prefixes_to_remove = ['al-', 'an-', 'ar-', 'as-', 'at-', 'az-', 'ash-', 'ad-']
+        for prefix in prefixes_to_remove:
+            if name.startswith(prefix):
+                name = name[len(prefix):]
+                break
+        
+        return name.strip()
+    
+    def _handle_comparison_request(self, user_input: str, comparison_info: Dict[str, Any]) -> str:
+        """Handle comparison requests between Surahs."""
+        entity1, entity2 = comparison_info["entities"]
+        
+        try:
+            # Get information about both entities
+            info1 = self._get_surah_info_for_comparison(entity1)
+            info2 = self._get_surah_info_for_comparison(entity2)
+            
+            if not info1 or not info2:
+                missing = []
+                if not info1:
+                    missing.append(entity1)
+                if not info2:
+                    missing.append(entity2)
+                return self._generate_error_response(
+                    user_input, 
+                    f"I couldn't find information about: {', '.join(missing)}. Please check the Surah names and try again."
+                )
+            
+            # Generate comparison response
+            return self._generate_comparison_response(user_input, info1, info2)
+            
+        except Exception as e:
+            return self._generate_error_response(user_input, f"Error processing comparison: {str(e)}")
+    
+    def _get_surah_info_for_comparison(self, surah_name: str) -> Dict[str, Any]:
+        """Get Surah information for comparison purposes using API."""
+        try:
+            # Use the existing Quran service to get Surah info via API
+            surah_data = self.quran_service.search_surah_by_name(surah_name)
+            
+            if surah_data and surah_data.get('success'):
+                verses = surah_data.get('verses', [])
+                return {
+                    'number': surah_data.get('surah_number', 0),
+                    'name': surah_data.get('surah_name_english', surah_name.title()),
+                    'verses': len(verses),
+                    'type': surah_data.get('revelation_type', 'Unknown')
+                }
+            
+            # Fallback: try getting by number if name search fails
+            # First try to map common names to numbers using basic API info
+            basic_mapping = self._get_basic_surah_mapping()
+            surah_number = basic_mapping.get(surah_name.lower())
+            
+            if surah_number:
+                surah_data = self.quran_service.get_complete_surah(surah_number)
+                if surah_data and surah_data.get('success'):
+                    verses = surah_data.get('verses', [])
+                    return {
+                        'number': surah_data.get('surah_number', surah_number),
+                        'name': surah_data.get('surah_name_english', surah_name.title()),
+                        'verses': len(verses),
+                        'type': surah_data.get('revelation_type', 'Unknown')
+                    }
+            
+            return None
+            
+        except Exception as e:
+            return None
+    
+    def _get_basic_surah_mapping(self) -> Dict[str, int]:
+        """Get basic Surah name to number mapping (numbers only, no hardcoded data)."""
+        return {
+            "fatiha": 1, "baqarah": 2, "imran": 3, "nisa": 4, "maidah": 5,
+            "anam": 6, "araf": 7, "anfal": 8, "tawbah": 9, "yunus": 10,
+            "hud": 11, "yusuf": 12, "rad": 13, "ibrahim": 14, "hijr": 15,
+            "nahl": 16, "isra": 17, "kahf": 18, "maryam": 19, "taha": 20,
+            "anbiya": 21, "hajj": 22, "muminun": 23, "nur": 24, "furqan": 25,
+            "shuara": 26, "naml": 27, "qasas": 28, "ankabut": 29, "rum": 30,
+            "luqman": 31, "sajdah": 32, "ahzab": 33, "saba": 34, "fatir": 35,
+            "yasin": 36, "saffat": 37, "sad": 38, "zumar": 39, "ghafir": 40,
+            "fussilat": 41, "shura": 42, "zukhruf": 43, "dukhan": 44, "jathiyah": 45,
+            "ahqaf": 46, "muhammad": 47, "fath": 48, "hujurat": 49, "qaf": 50,
+            "dhariyat": 51, "tur": 52, "najm": 53, "qamar": 54, "rahman": 55,
+            "waqiah": 56, "hadid": 57, "mujadilah": 58, "hashr": 59, "mumtahanah": 60,
+            "saff": 61, "jumuah": 62, "munafiqun": 63, "taghabun": 64, "talaq": 65,
+            "tahrim": 66, "mulk": 67, "qalam": 68, "haqqah": 69, "maarij": 70,
+            "nuh": 71, "jinn": 72, "muzzammil": 73, "muddaththir": 74, "qiyamah": 75,
+            "insan": 76, "mursalat": 77, "naba": 78, "naziat": 79, "abasa": 80,
+            "takwir": 81, "infitar": 82, "mutaffifin": 83, "inshiqaq": 84, "buruj": 85,
+            "tariq": 86, "ala": 87, "ghashiyah": 88, "fajr": 89, "balad": 90,
+            "shams": 91, "layl": 92, "duha": 93, "sharh": 94, "tin": 95,
+            "alaq": 96, "qadr": 97, "bayyinah": 98, "zalzalah": 99, "adiyat": 100,
+            "qariah": 101, "takathur": 102, "asr": 103, "humazah": 104, "fil": 105,
+            "quraysh": 106, "maun": 107, "kawthar": 108, "kafirun": 109, "nasr": 110,
+            "masad": 111, "ikhlas": 112, "falaq": 113, "nas": 114
+        }
+    
+    def _generate_comparison_response(self, user_input: str, info1: Dict[str, Any], info2: Dict[str, Any]) -> str:
+        """Generate comparison response between two Surahs."""
+        if not self.llm:
+            return self._generate_basic_comparison_response(info1, info2)
+        
+        try:
+            prompt = f"""TASK: Provide a clear comparison between two Surahs of the Quran.
+
+USER REQUEST: "{user_input}"
+
+SURAH 1: {info1['name']} (Surah {info1['number']})
+- Number of verses: {info1['verses']}
+- Revelation type: {info1['type']}
+
+SURAH 2: {info2['name']} (Surah {info2['number']})
+- Number of verses: {info2['verses']}
+- Revelation type: {info2['type']}
+
+RESPONSE GUIDELINES:
+1. Start with Islamic greeting
+2. Present a clear, organized comparison addressing their specific question
+3. Include verse counts, revelation types, and relevant characteristics
+4. Highlight key differences and similarities
+5. Provide brief context about each Surah's significance
+6. Use proper Islamic formatting with emojis
+7. Be accurate and factual based on the authentic data provided
+
+CRITICAL: Only use the authentic data provided - no fabricated information.
+
+Provide a helpful and accurate comparison."""
+
+            response = self.llm.invoke(prompt)
+            response_content = response.content
+            
+            # Add follow-up assistance
+            response_content += "\n\n---\nPlease tell me how I can help you further! I can:\n"
+            response_content += "- Provide more detailed information about either Surah\n"
+            response_content += "- Compare other aspects like themes or historical context\n"
+            response_content += "- Show you specific verses from these Surahs\n"
+            response_content += "- Answer other Quranic questions\n\n🤲 May Allah increase our knowledge!"
+            
+            return response_content
+            
+        except Exception as e:
+            return self._generate_basic_comparison_response(info1, info2)
+    
+    def _generate_basic_comparison_response(self, info1: Dict[str, Any], info2: Dict[str, Any]) -> str:
+        """Generate basic comparison response when LLM is not available."""
+        return f"""🌟 **Comparison: {info1['name']} vs {info2['name']}**
+
+📊 **{info1['name']} (Surah {info1['number']})**
+- Verses: {info1['verses']}
+- Revelation: {info1['type']}
+
+📊 **{info2['name']} (Surah {info2['number']})**
+- Verses: {info2['verses']}
+- Revelation: {info2['type']}
+
+📈 **Key Differences:**
+- {info1['name']} has {info1['verses']} verses, while {info2['name']} has {info2['verses']} verses
+- {info1['name']} is {info1['type']}, while {info2['name']} is {info2['type']}
+
+🤲 Please tell me how I can help you further with these Surahs!"""
+    
+    def _extract_counting_request(self, text: str) -> Dict[str, Any]:
+        """Extract counting/frequency requests from user input."""
+        import re
+        
+        counting_patterns = [
+            r"how\s+many\s+times?\s+(?:is\s+)?(.+?)\s+mentioned",
+            r"how\s+many\s+times?\s+(?:does\s+)?(.+?)\s+appear",
+            r"count\s+(?:of\s+)?(.+?)\s+in\s+(?:the\s+)?quran",
+            r"frequency\s+of\s+(.+?)\s+in\s+(?:the\s+)?quran",
+            r"how\s+often\s+(?:is\s+)?(.+?)\s+mentioned",
+            r"(?:number\s+of\s+)?mentions\s+of\s+(.+?)\s+in"
+        ]
+        
+        for pattern in counting_patterns:
+            match = re.search(pattern, text, re.IGNORECASE)
+            if match:
+                term = match.group(1).strip()
+                # Clean up the term
+                term = re.sub(r'\s+(?:in\s+(?:the\s+)?quran|mentioned|appear|found).*$', '', term, flags=re.IGNORECASE)
+                return {
+                    "type": "counting",
+                    "term": term.strip(),
+                    "original_query": text
+                }
+        
+        return None
+    
+    def _handle_counting_request(self, user_input: str, counting_info: Dict[str, Any]) -> str:
+        """Handle counting requests using API data only."""
+        term = counting_info["term"]
+        
+        try:
+            # Use API to count mentions
+            count_result = self.quran_service.count_term_mentions(term)
+            
+            if not count_result or not count_result.get('success'):
+                return self._generate_error_response(
+                    user_input, 
+                    f"I couldn't search for '{term}' in the Quran. Please try a different term or check your connection."
+                )
+            
+            return self._generate_counting_response(user_input, count_result)
+            
+        except Exception as e:
+            return self._generate_error_response(user_input, f"Error processing counting request: {str(e)}")
+    
+    def _generate_counting_response(self, user_input: str, count_data: Dict[str, Any]) -> str:
+        """Generate counting response using API data."""
+        if not self.llm:
+            return self._generate_basic_counting_response(count_data)
+        
+        try:
+            term = count_data.get('term', 'the term')
+            total_count = count_data.get('total_count', 0)
+            verses_found = count_data.get('verses_found', [])
+            
+            # Prepare sample verses for context
+            sample_verses = ""
+            for i, verse in enumerate(verses_found[:3], 1):  # Show first 3 examples
+                sample_verses += f"{i}. {verse.get('reference', 'Unknown')} - {verse.get('surah_name', 'Unknown Surah')}\n"
+                sample_verses += f"   Translation: {verse.get('translation', 'Translation not available')[:100]}...\n\n"
+            
+            prompt = f"""TASK: Provide a counting response for a Quran term search.
+
+USER REQUEST: "{user_input}"
+SEARCH TERM: "{term}"
+TOTAL MENTIONS FOUND: {total_count}
+VERSES FOUND: {len(verses_found)}
+
+SAMPLE VERSES (from API):
+{sample_verses}
+
+RESPONSE GUIDELINES:
+1. Start with Islamic greeting
+2. Clearly state the count found through API search
+3. Explain what this number represents (verses containing the term)
+4. Include 2-3 example verses with references
+5. Mention the authentic source (Al-Quran Cloud API)
+6. Note any limitations of the search method
+7. Use proper Islamic formatting with emojis
+
+CRITICAL: Only use the authentic API data provided - no fabricated counts or examples.
+
+Provide a helpful and accurate counting response."""
+
+            response = self.llm.invoke(prompt)
+            response_content = response.content
+            
+            # Add follow-up assistance
+            response_content += "\n\n---\nPlease tell me how I can help you further! I can:\n"
+            response_content += "- Search for other terms or names in the Quran\n"
+            response_content += "- Show you more verses containing this term\n"
+            response_content += "- Provide detailed explanations of specific verses\n"
+            response_content += "- Answer other Quranic questions\n\n🤲 May Allah increase our knowledge!"
+            
+            return response_content
+            
+        except Exception as e:
+            return self._generate_basic_counting_response(count_data)
+    
+    def _generate_basic_counting_response(self, count_data: Dict[str, Any]) -> str:
+        """Generate basic counting response when LLM is not available."""
+        term = count_data.get('term', 'the term')
+        total_count = count_data.get('total_count', 0)
+        verses_found = count_data.get('verses_found', [])
+        
+        response = f"""📊 **Counting Results for "{term}"**
+
+🔢 **Total mentions found:** {total_count} verses
+📖 **Source:** Al-Quran Cloud API search
+
+"""
+        
+        if verses_found:
+            response += "📝 **Sample verses:**\n"
+            for i, verse in enumerate(verses_found[:3], 1):
+                response += f"{i}. {verse.get('reference', 'Unknown')} - {verse.get('surah_name', 'Unknown')}\n"
+                response += f"   {verse.get('translation', 'Translation not available')[:100]}...\n\n"
+        
+        response += "✨ Source: Al-Quran Cloud API\n🤲 Please tell me how I can help you further!"
+        return response
     
     def _handle_surah_verse_request(self, user_input: str, request_info: Dict[str, str]) -> str:
         """Handle requests for specific verses from a Surah."""
@@ -214,19 +551,28 @@ class VerseFinderAgent:
         return self._get_specific_verse_with_context(surah_number, 1, user_input, f"Opening verse of Surah {surah_name.title()}")
     
     def _get_famous_verses_from_surah(self, surah_number: int) -> list:
-        """Get famous verses from specific Surahs."""
-        famous_verses_by_surah = {
-            2: [{"surah": 2, "ayah": 255}],  # Ayatul Kursi
-            18: [{"surah": 18, "ayah": 10}],  # Cave story
-            67: [{"surah": 67, "ayah": 2}],   # Mulk
-            112: [{"surah": 112, "ayah": 1}], # Ikhlas
-            1: [{"surah": 1, "ayah": 1}],     # Fatiha
-            36: [{"surah": 36, "ayah": 1}],   # Yasin
-            55: [{"surah": 55, "ayah": 13}],  # Rahman
-            # Add more famous verses as needed
-        }
-        
-        return famous_verses_by_surah.get(surah_number, [{"surah": surah_number, "ayah": 1}])
+        """Get famous verses from specific Surahs using API calls (no hardcoded verses)."""
+        try:
+            # For most Surahs, start with the first few verses as they're often well-known
+            # This avoids hardcoding specific verse numbers while still providing meaningful results
+            surah_data = self.quran_service.get_complete_surah(surah_number)
+            
+            if surah_data and surah_data.get('success'):
+                verses = surah_data.get('verses', [])
+                if verses:
+                    # Return first verse as a starting point (most opening verses are significant)
+                    first_verse = verses[0]
+                    return [{
+                        "surah": surah_number, 
+                        "ayah": first_verse.get('verse_number', 1)
+                    }]
+            
+            # Fallback to first verse if API call fails
+            return [{"surah": surah_number, "ayah": 1}]
+            
+        except Exception:
+            # Safe fallback
+            return [{"surah": surah_number, "ayah": 1}]
     
     def _get_specific_verse_with_context(self, surah: int, ayah: int, user_input: str, context: str) -> str:
         """Get a specific verse with proper formatting and context."""
@@ -651,26 +997,123 @@ Format the response beautifully with proper sections and Islamic formatting."""
         return None
     
     def _handle_keyword_search(self, user_input: str) -> str:
-        """Handle keyword searches using API and LLM response generation."""
+        """Handle keyword searches using API and LLM response generation with enhanced keyword mapping."""
         try:
-            # Extract keywords from user input
-            words = user_input.lower().split()
-            stop_words = {'show', 'me', 'find', 'verse', 'about', 'the', 'a', 'an', 'verses', 'in', 'quran', 'from'}
-            keywords = [w for w in words if w not in stop_words and len(w) > 2]
+            # Enhanced keyword extraction and mapping
+            search_keywords = self._extract_enhanced_keywords(user_input)
             
-            if not keywords:
+            if not search_keywords:
                 return self._generate_help_response(user_input)
             
-            # Try to search using the first meaningful keyword
-            search_result = self.quran_service.search_verses_by_keyword(keywords[0])
+            # Try multiple search strategies
+            for keyword in search_keywords:
+                search_result = self.quran_service.search_verses_by_keyword(keyword)
+                
+                if search_result and search_result.get('success') and search_result.get('results'):
+                    return self._generate_search_response_with_llm(user_input, search_result)
             
-            if search_result and search_result.get('success') and search_result.get('results'):
-                return self._generate_search_response_with_llm(user_input, search_result)
-            else:
-                return self._generate_no_results_response(user_input, keywords[0])
+            # If no results found with search, try specific verse lookups for known topics
+            specific_verse = self._get_topic_specific_verse(user_input, search_keywords)
+            if specific_verse:
+                return specific_verse
+            
+            # If no results found, try alternative keywords
+            return self._generate_no_results_response(user_input, search_keywords[0])
             
         except Exception as e:
             return self._generate_error_response(user_input, f"I encountered an error while searching: {str(e)}. Please try again.")
+    
+    def _extract_enhanced_keywords(self, user_input: str) -> list:
+        """Extract and enhance keywords with topic mapping."""
+        user_input_lower = user_input.lower()
+        
+        # Topic-to-keyword mapping for better search results
+        topic_mappings = {
+            "universe creation": ["creation", "heavens", "earth", "created", "made"],
+            "big bang": ["creation", "heavens", "earth", "separated", "joined", "split", "divide"],
+            "cosmos": ["creation", "heavens", "earth", "stars", "sky"],
+            "creation of universe": ["creation", "heavens", "earth", "made", "created"],
+            "universe": ["creation", "heavens", "earth", "created"],
+            "heavens and earth": ["heavens", "earth", "creation"],
+            "prophet musa": ["musa", "moses", "pharaoh"],
+            "moses": ["musa", "pharaoh"],
+            "prayer importance": ["prayer", "salah", "establish"],
+            "entering mosque": ["mosque", "enter"],
+            "mosque dua": ["mosque", "enter"]
+        }
+        
+        # Check for topic matches first (enhanced detection)
+        for topic, keywords in topic_mappings.items():
+            topic_words = topic.split()
+            # Check if any topic words appear in the input
+            if any(word in user_input_lower for word in topic_words):
+                return keywords
+            
+            # Also check for related concepts
+            if topic == "big bang" and any(term in user_input_lower for term in ["universe", "creation", "cosmos", "heavens", "earth"]):
+                return keywords
+            elif topic == "universe creation" and any(term in user_input_lower for term in ["universe", "cosmos", "creation", "heavens", "earth"]):
+                return keywords
+        
+        # Standard keyword extraction as fallback
+        words = user_input_lower.split()
+        stop_words = {
+            'show', 'me', 'find', 'verse', 'about', 'the', 'a', 'an', 'verses', 
+            'in', 'quran', 'from', 'give', 'tell', 'what', 'how', 'when', 'where',
+            'like', 'such', 'as', 'should', 'would', 'could', 'is', 'are', 'was',
+            'were', 'be', 'been', 'being', 'have', 'has', 'had', 'do', 'does', 'did'
+        }
+        
+        keywords = [w for w in words if w not in stop_words and len(w) > 2]
+        
+        # Prioritize meaningful religious terms
+        priority_keywords = []
+        general_keywords = []
+        
+        religious_terms = {
+            'allah', 'god', 'prophet', 'messenger', 'creation', 'heaven', 'earth',
+            'prayer', 'dua', 'mosque', 'faith', 'belief', 'guidance', 'mercy',
+            'forgiveness', 'paradise', 'hell', 'judgment', 'resurrection'
+        }
+        
+        for keyword in keywords:
+            if keyword in religious_terms:
+                priority_keywords.append(keyword)
+            else:
+                general_keywords.append(keyword)
+        
+        return priority_keywords + general_keywords if priority_keywords else general_keywords
+    
+    def _get_topic_specific_verse(self, user_input: str, keywords: list) -> str:
+        """Get specific verses for certain topics using API search (no hardcoded references)."""
+        user_input_lower = user_input.lower()
+        
+        # For creation/universe topics, use keyword-based API search
+        creation_topics = ["creation", "universe", "big bang", "cosmos", "heavens", "earth"]
+        if any(topic in user_input_lower for topic in creation_topics):
+            # Search for verses related to creation using multiple relevant keywords
+            creation_keywords = ["creation", "heavens", "earth", "universe", "created", "made"]
+            
+            for keyword in creation_keywords:
+                try:
+                    search_result = self.quran_service.search_verses(keyword)
+                    if search_result and search_result.get('success') and search_result.get('results'):
+                        # Return the first relevant result from API search
+                        first_result = search_result['results'][0]
+                        verse_data = {
+                            'success': True,
+                            'translation': first_result.get('translation'),
+                            'arabic': first_result.get('arabic'),
+                            'surah_number': first_result.get('surah_number'),
+                            'verse_number': first_result.get('verse_number'),
+                            'surah_name_english': first_result.get('surah_name'),
+                            'reference': first_result.get('reference')
+                        }
+                        return self._generate_verse_response_with_authentic_data(user_input, verse_data)
+                except Exception:
+                    continue
+        
+        return None
     
     def _generate_search_response_with_llm(self, user_input: str, search_result: Dict[str, Any]) -> str:
         """Generate search results response using LLM."""

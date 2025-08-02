@@ -134,28 +134,19 @@ QuranApp_MultiAgentic_AI_System/
 │   ├── quran_service.py    # Al-Quran Cloud API
 │   ├── hadith_service.py   # Hadith collections
 │   └── dua_service.py      # Dua collections
+├── tests/                  # Test files
+│   └── test_grok_analysis.py # System analysis tests
+├── config/                 # Configuration files
+├── data/                   # Data storage
+├── notebooks/              # Jupyter notebooks
+├── tools/                  # Utility tools
+├── utils/                  # Helper utilities
 ├── main.py                 # Console application
 ├── demo.py                 # Demo script
 ├── app.py                  # Streamlit web app
 ├── pyproject.toml          # Python project config
 ├── requirements.txt        # Dependencies
 └── .env                    # Environment variables
-```
-├── core/                   # Core system components
-│   ├── supervisor.py       # Main orchestrator
-│   ├── state.py           # State management
-│   └── state_manager.py   # State utilities
-├── services/              # External API integrations
-│   ├── prayer_service.py  # Aladhan API client
-│   ├── quran_service.py   # Al-Quran Cloud API
-│   ├── hadith_service.py  # Hadith collections
-│   └── dua_service.py     # Authentic duas service
-├── main.py               # Console application
-├── demo.py               # Demo script  
-├── app.py                # Streamlit web app
-├── requirements.txt      # Dependencies
-├── pyproject.toml        # Python project config
-└── README.md            # This file
 ```
 
 ## 🔧 Configuration
