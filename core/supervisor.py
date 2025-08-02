@@ -166,7 +166,13 @@ class QuranAppSupervisor:
             # Process request
             response = agent.process(user_input, state)
             
-            # Add routing info for transparency (Month 1 - show learning)
+            # Extract clean response content from agent response
+            if isinstance(response, dict) and 'response' in response:
+                clean_response = response['response']
+            else:
+                clean_response = str(response)
+            
+            # Add minimal agent attribution for transparency
             agent_names = {
                 "scholar": "Islamic Scholar",
                 "prayer": "Prayer Assistant", 
@@ -174,7 +180,11 @@ class QuranAppSupervisor:
                 "dua": "Dua Helper"
             }
             
-            return f"[{agent_names[agent_type]}] {response}"
+            # For structured responses (like duas), show clean content with minimal header
+            if agent_type == "dua" and clean_response.startswith("##"):
+                return f"**[{agent_names[agent_type]}]**\n\n{clean_response}"
+            else:
+                return f"[{agent_names[agent_type]}] {clean_response}"
             
         except Exception as e:
             return f"I apologize, I encountered an error: {str(e)}. Please try again."

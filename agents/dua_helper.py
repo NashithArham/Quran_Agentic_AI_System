@@ -1,75 +1,159 @@
 """
-Dua Helper Agent - Using Authentic Dua Service
-Provides authentic Islamic supplications from verified sources
+Dua Helper Agent - Provides authentic duas from API sources only.
+Pure API-based implementation with LLM response generation.
 """
 
-from typing import Dict, Any
-from core.state_manager import AppState
+import re
+from typing import Dict, Any, Optional
 from services.dua_service import DuaService
 
+
 class DuaHelperAgent:
-    """Agent for providing appropriate authentic duas."""
+    """Agent specialized in providing authentic Islamic duas from API sources."""
     
     def __init__(self, llm=None):
+        """Initialize the Dua Helper Agent."""
         self.llm = llm
+        self.agent_type = "DuaHelper"
         self.dua_service = DuaService()
     
-    def process(self, user_input: str, state: AppState) -> str:
-        """Process dua requests using authentic API data."""
-        user_input_lower = user_input.lower()
-        
+    def process(self, user_input: str, context: Dict[str, Any] = None) -> Dict[str, Any]:
+        """Process user's dua request using authentic API sources."""
         try:
-            # Determine the category based on user input
-            category = self._determine_dua_category(user_input_lower)
+            # Extract dua request from user input
+            dua_category = self._extract_dua_request(user_input)
             
-            if category:
-                # Get authentic dua from service
-                dua_data = self._get_authentic_dua(category)
-                
-                if dua_data:
-                    return self._generate_response_with_authentic_data(user_input, dua_data)
-                else:
-                    return self._handle_category_not_found(category)
-            else:
-                return self._show_available_categories()
-                
+            if not dua_category:
+                return {
+                    "agent": self.agent_type,
+                    "response": self._get_general_help(),
+                    "confidence": 0.3,
+                    "next_agent": None
+                }
+            
+            # Get authentic dua data from API service
+            dua_data = self._get_authentic_dua(dua_category)
+            
+            if not dua_data or not dua_data.get('success'):
+                return {
+                    "agent": self.agent_type,
+                    "response": self._handle_category_not_found(dua_category),
+                    "confidence": 0.7,
+                    "next_agent": None
+                }
+            
+            # Generate response with authentic data
+            response = self._generate_response_with_authentic_data(user_input, dua_data)
+            
+            return {
+                "agent": self.agent_type,
+                "response": response,
+                "confidence": 0.9,
+                "next_agent": None,
+                "data": dua_data
+            }
+            
         except Exception as e:
-            return f"I apologize, I encountered an error while searching for duas: {str(e)}. Please try a different request or check your internet connection."
+            return {
+                "agent": self.agent_type,
+                "response": f"I apologize, but I encountered an error while fetching authentic dua content: {str(e)}",
+                "confidence": 0.1,
+                "next_agent": None
+            }
     
-    def _determine_dua_category(self, user_input: str) -> str:
-        """Determine dua category from user input."""
-        category_keywords = {
-            "travel": ["travel", "journey", "trip", "driving", "plane", "car"],
-            "food": ["food", "eating", "meal", "dinner", "lunch", "breakfast", "drink"],
-            "forgiveness": ["forgive", "forgiveness", "sin", "repent", "tawbah", "istighfar"],
-            "guidance": ["guidance", "guide", "hidayah", "right path", "direction"],
-            "protection": ["protection", "protect", "safety", "refuge", "evil", "harm"],
-            "morning": ["morning", "fajr", "dawn", "wake up", "start of day"],
-            "evening": ["evening", "maghrib", "night", "end of day", "before sleep"],
-            "gratitude": ["thanks", "grateful", "gratitude", "praise", "alhamdulillah"],
-            "health": ["health", "illness", "sick", "healing", "medicine", "doctor"],
-            "study": ["study", "knowledge", "exam", "learning", "education", "wisdom"]
-        }
+    def _extract_dua_request(self, text: str) -> Optional[str]:
+        """Extract dua category from user input using dynamic keyword mapping."""
+        text_lower = text.lower()
         
-        for category, keywords in category_keywords.items():
-            if any(keyword in user_input for keyword in keywords):
+        # Check for general help requests first
+        help_keywords = ['help', 'available', 'what', 'show me', 'list', 'categories', 'types']
+        if any(help_word in text_lower for help_word in help_keywords) and 'dua' in text_lower:
+            # If it's a general help request about duas, return None to trigger help response
+            specific_category_mentioned = False
+            category_mappings = self._get_category_mappings()
+            for category, keywords in category_mappings.items():
+                if any(keyword in text_lower for keyword in keywords):
+                    specific_category_mentioned = True
+                    break
+            
+            if not specific_category_mentioned:
+                return None  # This will trigger general help
+        
+        # Define dynamic keyword mappings for different dua categories
+        category_mappings = self._get_category_mappings()
+        
+        # Find matching categories
+        for category, keywords in category_mappings.items():
+            if any(keyword in text_lower for keyword in keywords):
                 return category
+        
+        # Check for direct dua mentions
+        if 'dua' in text_lower:
+            # Try to extract context around 'dua'
+            words = text_lower.split()
+            dua_index = -1
+            for i, word in enumerate(words):
+                if 'dua' in word:
+                    dua_index = i
+                    break
+            
+            if dua_index > 0:
+                # Look at words before 'dua'
+                context_words = words[max(0, dua_index-3):dua_index]
+                context_text = ' '.join(context_words)
+                
+                for category, keywords in category_mappings.items():
+                    if any(keyword in context_text for keyword in keywords):
+                        return category
+            
+            if dua_index < len(words) - 1:
+                # Look at words after 'dua'
+                context_words = words[dua_index+1:min(len(words), dua_index+4)]
+                context_text = ' '.join(context_words)
+                
+                for category, keywords in category_mappings.items():
+                    if any(keyword in context_text for keyword in keywords):
+                        return category
         
         return None
     
+    def _get_category_mappings(self) -> Dict[str, list]:
+        """Get dynamic category keyword mappings for broader coverage."""
+        return {
+            'sadness': ['sad', 'sadness', 'sorrow', 'grief', 'depressed', 'depression', 'down', 'upset'],
+            'anxiety': ['anxiety', 'anxious', 'worry', 'worried', 'stress', 'stressed', 'nervous', 'fear'],
+            'travel': ['travel', 'journey', 'trip', 'going', 'departure', 'leaving'],
+            'food': ['food', 'eat', 'eating', 'meal', 'breakfast', 'lunch', 'dinner'],
+            'protection': ['protection', 'protect', 'safety', 'safe', 'harm', 'danger'],
+            'forgiveness': ['forgive', 'forgiveness', 'mercy', 'sin', 'mistake', 'wrong'],
+            'guidance': ['guidance', 'guide', 'direction', 'path', 'way'],
+            'gratitude': ['thank', 'grateful', 'gratitude', 'blessing', 'praise'],
+            'health': ['health', 'sick', 'illness', 'heal', 'healing', 'recovery', 'headache', 'pain', 'hurt', 'fever', 'disease', 'cure'],
+            'sleep': ['sleep', 'sleeping', 'bedtime', 'night', 'rest'],
+            'morning': ['morning', 'dawn', 'sunrise', 'fajr'],
+            'evening': ['evening', 'night', 'sunset', 'maghrib'],
+            'success': ['success', 'achievement', 'victory', 'accomplish'],
+            'patience': ['patience', 'patience', 'endurance', 'perseverance'],
+            'wealth': ['money', 'wealth', 'prosperity', 'financial', 'sustenance'],
+            'marriage': ['marriage', 'wedding', 'spouse', 'partner', 'relationship'],
+            'children': ['children', 'child', 'baby', 'offspring', 'kids'],
+            'exam': ['exam', 'test', 'study', 'examination', 'knowledge', 'learning'],
+            'job': ['job', 'work', 'employment', 'career', 'profession']
+        }
+    
     def _get_authentic_dua(self, category: str) -> Dict[str, Any]:
-        """Get authentic dua data from Dua Service."""
+        """Get authentic dua data from API-based Dua Service."""
         try:
             dua_data = self.dua_service.get_dua_by_category(category)
-            if dua_data and dua_data.get("success"):
-                return dua_data
-            else:
-                return None
+            return dua_data
         except Exception as e:
-            raise Exception(f"Failed to fetch authentic dua for {category}: {str(e)}")
+            return {
+                'success': False,
+                'error': f"Failed to fetch authentic dua for {category}: {str(e)}"
+            }
     
     def _generate_response_with_authentic_data(self, user_input: str, dua_data: Dict[str, Any]) -> str:
-        """Generate LLM response using only authentic dua data."""
+        """Generate LLM response using only authentic dua data from APIs."""
         if not self.llm:
             return self._format_dua_only(dua_data)
         
@@ -80,33 +164,39 @@ class DuaHelperAgent:
             
             response_style = "brief and direct" if is_brief_request else "comprehensive and detailed" if is_detailed_request else "balanced and informative"
             
-            # Create prompt with authentic data only
-            prompt = f"""TASK: Provide dua guidance in a {response_style} manner with complete accuracy.
+            # Create structured prompt with clear formatting requirements
+            prompt = f"""You are providing Islamic dua guidance. You must respond with this EXACT structure:
 
-USER QUESTION: "{user_input}"
+AUTHENTIC DUA PROVIDED:
+- Situation: {dua_data.get('situation', 'General supplication')}
+- Arabic Text: {dua_data.get('arabic', '')}
+- Translation: {dua_data.get('translation', '')}
+- Source: {dua_data.get('source', 'Authentic Islamic source')}
 
-AUTHENTIC DUA (Verified Islamic sources):
-Situation: {dua_data.get('situation', 'Unknown')}
-Arabic: {dua_data.get('arabic', '')}
-Transliteration: {dua_data.get('transliteration', '')}
-Translation: {dua_data.get('translation', '')}
+OUTPUT EXACTLY THIS FORMAT (copy the structure):
 
-RESPONSE GUIDELINES:
-1. Answer exactly what they asked about this dua
-2. If they want brief info, be concise; if they want details, be comprehensive
-3. Present the authentic dua text EXACTLY as provided: Arabic → Transliteration → Translation
-4. Provide accurate context about when and how to use this dua
-5. Include authentic spiritual benefits and significance
-6. Add practical guidance for incorporating into daily practice when relevant
-7. Connect to broader Islamic principles of supplication appropriately
-8. Always use only the authentic text provided - no modifications or additions to the dua
-9. Mention the source accurately and offer related assistance
+## Dua for {dua_data.get('situation', 'General supplication')}
 
-CRITICAL: Use ONLY the authentic dua text provided - never modify or generate dua text.
+**Arabic:**
+{dua_data.get('arabic', '')}
 
-FOCUS: Match your response to what the user requested while providing completely authentic and accurate dua guidance.
+**Translation:**
+{dua_data.get('translation', '')}
 
-Provide authentic dua guidance matching their request style."""
+**When to Use:**
+[Write {response_style} guidance about when and how to recite this dua]
+
+**Spiritual Significance:**
+[Write {response_style} explanation of the Islamic spiritual benefits and context]
+
+**Source:** {dua_data.get('source', 'Authentic Islamic source')}
+
+RULES:
+- Keep Arabic and translation text EXACTLY as provided above
+- Write {response_style} explanations for "When to Use" and "Spiritual Significance" sections
+- Use proper markdown formatting
+- Include authentic Islamic teachings only
+- Never modify the Arabic or translation text"""
 
             response = self.llm.invoke(prompt)
             return response.content
@@ -116,138 +206,101 @@ Provide authentic dua guidance matching their request style."""
             return self._format_dua_only(dua_data)
     
     def _format_dua_only(self, dua_data: Dict[str, Any]) -> str:
-        """Format authentic dua data without LLM generation."""
-        return f"""🤲 Dua for {dua_data.get('situation', 'Various situations')}
+        """Format authentic dua data with consistent structure when LLM is unavailable."""
+        return f"""## Dua for {dua_data.get('situation', 'Various situations')}
 
-🔤 Arabic (Authentic):
+**Arabic:**
 {dua_data.get('arabic', 'Arabic text not available')}
 
-📝 Transliteration:
-{dua_data.get('transliteration', 'Transliteration not available')}
-
-📖 Translation:
+**Translation:**
 {dua_data.get('translation', 'Translation not available')}
 
-📚 Source: {dua_data.get('source', 'Authentic Islamic sources')}
+**When to Use:**
+This dua can be recited {dua_data.get('situation', 'in various situations')}.
 
-✨ This dua is from verified Islamic sources
-💝 May Allah accept your dua and grant you what is best for you in this world and the next."""
+**Source:** {dua_data.get('source', 'Authentic Islamic source')}
+
+May Allah accept your supplication. Ask if you need guidance on when to recite this dua or want to know about other supplications."""
     
     def _handle_category_not_found(self, category: str) -> str:
-        """Handle when a category is not found in the service."""
-        return f"""I apologize, I couldn't find authentic duas for the category "{category}" in our verified database.
+        """Handle when a category is not found in the service with structured formatting."""
+        return f"""## Dua Category Not Found
+
+I apologize, I couldn't find authentic duas for the category **"{category}"** in our verified database.
 
 {self._show_available_categories()}
 
-💡 **Suggestion**: You can always make personal dua in your own words. Allah (SWT) understands all languages and accepts sincere supplications from the heart.
+**Suggestion:** You can always make personal dua in your own words. Allah (SWT) understands all languages and accepts sincere supplications from the heart.
 
-💝 May Allah guide us to the right supplications and accept our duas."""
+May Allah guide us to the right supplications and accept our duas."""
     
     def _show_available_categories(self) -> str:
-        """Show available dua categories."""
-        return """🤲 I can help you find authentic duas for these situations:
+        """Show available dua categories with structured formatting."""
+        return """## Available Dua Categories
 
-🔹 **Travel** - "Dua for traveling" or "Journey dua"
-🔹 **Food** - "Before eating dua" or "Food blessing"
-🔹 **Forgiveness** - "Istighfar" or "Forgiveness dua"
-🔹 **Guidance** - "Dua for guidance" or "Right path"
-🔹 **Protection** - "Protection dua" or "Safety prayer"
-🔹 **Morning** - "Morning dhikr" or "Fajr remembrance"
-🔹 **Evening** - "Evening dhikr" or "Night prayers"
-🔹 **Gratitude** - "Thank you dua" or "Alhamdulillah"
-🔹 **Health** - "Healing dua" or "When sick"
-🔹 **Study** - "Before exam dua" or "Knowledge prayer"
+I can help you find authentic duas from Islamic sources for these situations:
 
-💡 **How to request:**
-• "I need a dua for traveling"
-• "Show me forgiveness dua"
-• "What to say before eating?"
-• "Morning remembrance duas"
+**Common Categories:**
+- **Travel** - "Dua for traveling" or "Journey dua"
+- **Food** - "Before eating dua" or "Food blessing"
+- **Forgiveness** - "Istighfar" or "Forgiveness dua"
+- **Guidance** - "Dua for guidance" or "Right path"
+- **Protection** - "Protection dua" or "Safety prayer"
+- **Morning** - "Morning dhikr" or "Fajr remembrance"
+- **Evening** - "Evening dhikr" or "Night prayers"
+- **Gratitude** - "Thank you dua" or "Alhamdulillah"
+- **Health** - "Healing dua" or "When sick"
+- **Study** - "Before exam dua" or "Knowledge prayer"
 
-✨ All duas are from authentic Islamic sources with proper references
-💝 May Allah accept all our supplications."""
+**How to Request:**
+- "I need a dua for traveling"
+- "Show me forgiveness dua"
+- "What to say before eating?"
+- "Morning remembrance duas"
+
+All duas are from authentic Islamic sources with proper references.
+May Allah accept all our supplications."""
     
-    def _load_common_duas(self) -> Dict[str, Dict[str, str]]:
-        """Load common duas for Month 1 implementation."""
-        return {
-            "travel": {
-                "arabic": "سُبْحَانَ الَّذِي سَخَّرَ لَنَا هَٰذَا وَمَا كُنَّا لَهُ مُقْرِنِينَ",
-                "transliteration": "Subhan alladhi sakhkhara lana hadha wa ma kunna lahu muqrinin",
-                "translation": "Exalted is He who has subjected this to us, and we could not have [otherwise] subdued it.",
-                "situation": "Before traveling"
-            },
-            "food": {
-                "arabic": "بِسْمِ اللهِ وَعَلَى بَرَكَةِ اللهِ",
-                "transliteration": "Bismillahi wa ala barakatillah",
-                "translation": "In the name of Allah and with the blessings of Allah.",
-                "situation": "Before eating"
-            },
-            "gratitude": {
-                "arabic": "الْحَمْدُ لِلَّهِ رَبِّ الْعَالَمِينَ",
-                "transliteration": "Alhamdulillahi rabbil alameen",
-                "translation": "All praise is due to Allah, Lord of all the worlds.",
-                "situation": "Expressing gratitude"
-            },
-            "forgiveness": {
-                "arabic": "رَبِّ اغْفِرْ لِي ذَنْبِي وَتُبْ عَلَيَّ إِنَّكَ أَنْتَ التَّوَّابُ الرَّحِيمُ",
-                "transliteration": "Rabbi ghfir li dhanbi wa tub alayya innaka anta at-tawwabu ar-rahim",
-                "translation": "My Lord, forgive me my sin and turn towards me. Indeed, You are the Oft-Returning, the Merciful.",
-                "situation": "Seeking forgiveness"
-            },
-            "guidance": {
-                "arabic": "رَبَّنَا اهْدِنَا الصِّرَاطَ الْمُسْتَقِيمَ",
-                "transliteration": "Rabbana ihdina as-sirat al-mustaqeem",
-                "translation": "Our Lord, guide us to the straight path.",
-                "situation": "Seeking guidance"
-            },
-            "protection": {
-                "arabic": "أَعُوذُ بِاللَّهِ مِنَ الشَّيْطَانِ الرَّجِيمِ",
-                "transliteration": "A'udhu billahi min ash-shaytani'r-rajeem",
-                "translation": "I seek refuge in Allah from Satan, the accursed.",
-                "situation": "Seeking protection"
-            },
-            "morning": {
-                "arabic": "أَصْبَحْنَا وَأَصْبَحَ الْمُلْكُ لِلَّهِ",
-                "transliteration": "Asbahna wa asbahal mulku lillah",
-                "translation": "We have reached the morning and at this very time unto Allah belongs all sovereignty.",
-                "situation": "Morning remembrance"
-            },
-            "evening": {
-                "arabic": "أَمْسَيْنَا وَأَمْسَى الْمُلْكُ لِلَّهِ",
-                "transliteration": "Amsayna wa amsal mulku lillah",
-                "translation": "We have reached the evening and at this very time unto Allah belongs all sovereignty.",
-                "situation": "Evening remembrance"
-            }
-        }
-    
-    def _format_dua(self, situation: str, dua_data: Dict[str, str]) -> str:
-        """Format dua for display."""
-        return f"""🤲 Dua for {dua_data['situation']}:
+    def _get_general_help(self) -> str:
+        """Provide general help about dua requests with structured formatting."""
+        categories_help = self._show_available_categories()
+        return f"""## Islamic Dua Assistant
 
-🔤 Arabic:
-{dua_data['arabic']}
+I can help you find authentic duas from Islamic sources for various situations.
 
-📝 Transliteration:
-{dua_data['transliteration']}
+**How to Ask for Duas:**
+- "I need a dua for sadness"
+- "Dua for protection"
+- "What should I say before traveling?"
+- "Show me morning remembrance"
 
-📖 Translation:
-{dua_data['translation']}
+{categories_help}
 
-💝 May Allah accept your dua and grant you what is best for you in this world and the next."""
-    
-    def _show_available_duas(self) -> str:
-        """Show available duas in Month 1 implementation."""
-        duas_list = "🤲 Available Duas (Month 1 Collection):\n\n"
+Please let me know what specific dua you're looking for, and I'll provide it from authentic Islamic sources."""
+
+    def can_handle(self, user_input: str) -> bool:
+        """Check if this agent can handle the user's request."""
+        dua_keywords = [
+            'dua', 'supplication', 'prayer', 'pray', 'dhikr', 'remembrance',
+            'invoke', 'bless', 'blessing', 'recite', 'say'
+        ]
         
-        for key, dua_data in self.duas_collection.items():
-            duas_list += f"• {dua_data['situation']}\n"
+        situation_keywords = [
+            'sad', 'sadness', 'travel', 'eat', 'food', 'protection', 'forgive',
+            'guidance', 'thank', 'grateful', 'sick', 'sleep', 'morning', 'evening'
+        ]
         
-        duas_list += """\n💡 How to request:
-• "I need a dua for traveling"
-• "Show me forgiveness dua"
-• "Dua before eating"
-• "Morning remembrance"
-
-📝 Note: This is a basic collection. Advanced version will have comprehensive dua database with categories and search."""
+        user_lower = user_input.lower()
         
-        return duas_list
+        # Direct dua mentions
+        if any(keyword in user_lower for keyword in dua_keywords):
+            return True
+        
+        # Situation-based requests
+        if any(keyword in user_lower for keyword in situation_keywords):
+            # Check if it's in a religious context
+            religious_context = any(word in user_lower for word in ['allah', 'god', 'islamic', 'muslim', 'islam'])
+            if religious_context:
+                return True
+        
+        return False

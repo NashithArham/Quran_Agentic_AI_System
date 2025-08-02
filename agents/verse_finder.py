@@ -16,24 +16,29 @@ class VerseFinderAgent:
         self.quran_service = QuranService()
     
     def process(self, user_input: str, state: AppState) -> str:
-        """Process verse requests using authentic API data."""
+        """Process verse requests using authentic API data with enhanced handling."""
         user_input_lower = user_input.lower()
         
         try:
-            # 1. Check for complete Surah requests first
+            # 1. Check for specific verse requests from a Surah (e.g., "best verse from Surah Kahf")
+            surah_verse_request = self._extract_surah_verse_request(user_input_lower)
+            if surah_verse_request:
+                return self._handle_surah_verse_request(user_input, surah_verse_request)
+            
+            # 2. Check for complete Surah requests
             if self._is_surah_request(user_input_lower):
                 return self._handle_surah_request(user_input)
             
-            # 2. Check for specific verse requests (Surah:Ayah)
+            # 3. Check for specific verse requests (Surah:Ayah)
             verse_ref = self._extract_verse_reference(user_input)
             if verse_ref:
                 return self._handle_verse_request(user_input, verse_ref)
             
-            # 3. Check for famous verses
+            # 4. Check for famous verses
             if "ayat" in user_input_lower or "kursi" in user_input_lower:
                 return self._handle_verse_request(user_input, {"surah": 2, "ayah": 255})
             
-            # 4. Search by keyword using API
+            # 5. Search by keyword using API
             return self._handle_keyword_search(user_input)
             
         except Exception as e:
@@ -47,6 +52,239 @@ class VerseFinderAgent:
         ]
         return any(indicator in text for indicator in surah_indicators)
     
+    def _extract_surah_verse_request(self, text: str) -> Dict[str, str]:
+        """Extract requests for specific verses from a Surah (e.g., 'best verse from Surah Kahf')."""
+        # Patterns to match: "verse from surah X", "best verse from surah X", etc.
+        surah_patterns = [
+            r'verse(?:s)?\s+from\s+surah\s+(\w+)',
+            r'verse(?:s)?\s+(?:in|of)\s+surah\s+(\w+)',
+            r'(?:best|good|famous|important)\s+verse(?:s)?\s+(?:from|in|of)\s+surah\s+(\w+)',
+            r'(?:show|give|find)\s+(?:me\s+)?(?:a\s+)?verse(?:s)?\s+(?:from|in|of)\s+surah\s+(\w+)',
+            r'surah\s+(\w+)\s+verse(?:s)?',
+            r'(?:verse|ayah)\s+(?:from|in|of)\s+(\w+)'
+        ]
+        
+        for pattern in surah_patterns:
+            match = re.search(pattern, text, re.IGNORECASE)
+            if match:
+                surah_name = match.group(1).lower()
+                request_type = "best" if any(word in text for word in ["best", "good", "famous", "important"]) else "any"
+                return {
+                    "surah_name": surah_name,
+                    "request_type": request_type
+                }
+        
+        return None
+    
+    def _handle_surah_verse_request(self, user_input: str, request_info: Dict[str, str]) -> str:
+        """Handle requests for specific verses from a Surah."""
+        surah_name = request_info["surah_name"]
+        request_type = request_info["request_type"]
+        
+        # Map common Surah names to numbers
+        surah_mapping = {
+            "fatiha": 1, "al-fatiha": 1, "opening": 1,
+            "baqarah": 2, "al-baqarah": 2, "cow": 2,
+            "imran": 3, "al-imran": 3, "family": 3,
+            "nisa": 4, "an-nisa": 4, "women": 4,
+            "maidah": 5, "al-maidah": 5, "table": 5,
+            "anam": 6, "al-anam": 6, "cattle": 6,
+            "araf": 7, "al-araf": 7, "heights": 7,
+            "anfal": 8, "al-anfal": 8, "spoils": 8,
+            "tawbah": 9, "at-tawbah": 9, "repentance": 9,
+            "yunus": 10, "jonah": 10,
+            "hud": 11,
+            "yusuf": 12, "joseph": 12,
+            "rad": 13, "ar-rad": 13, "thunder": 13,
+            "ibrahim": 14, "abraham": 14,
+            "hijr": 15, "al-hijr": 15,
+            "nahl": 16, "an-nahl": 16, "bee": 16,
+            "isra": 17, "al-isra": 17, "journey": 17,
+            "kahf": 18, "al-kahf": 18, "cave": 18,
+            "maryam": 19, "mary": 19,
+            "taha": 20,
+            "anbiya": 21, "al-anbiya": 21, "prophets": 21,
+            "hajj": 22, "al-hajj": 22, "pilgrimage": 22,
+            "muminun": 23, "al-muminun": 23, "believers": 23,
+            "nur": 24, "an-nur": 24, "light": 24,
+            "furqan": 25, "al-furqan": 25, "criterion": 25,
+            "shuara": 26, "ash-shuara": 26, "poets": 26,
+            "naml": 27, "an-naml": 27, "ant": 27,
+            "qasas": 28, "al-qasas": 28, "stories": 28,
+            "ankabut": 29, "al-ankabut": 29, "spider": 29,
+            "rum": 30, "ar-rum": 30, "romans": 30,
+            "luqman": 31,
+            "sajdah": 32, "as-sajdah": 32, "prostration": 32,
+            "ahzab": 33, "al-ahzab": 33, "clans": 33,
+            "saba": 34, "sheba": 34,
+            "fatir": 35, "originator": 35,
+            "yasin": 36, "ya-sin": 36,
+            "saffat": 37, "as-saffat": 37, "ranks": 37,
+            "sad": 38,
+            "zumar": 39, "az-zumar": 39, "groups": 39,
+            "ghafir": 40, "forgiver": 40,
+            "fussilat": 41, "explained": 41,
+            "shura": 42, "ash-shura": 42, "consultation": 42,
+            "zukhruf": 43, "az-zukhruf": 43, "ornaments": 43,
+            "dukhan": 44, "ad-dukhan": 44, "smoke": 44,
+            "jathiyah": 45, "al-jathiyah": 45, "kneeling": 45,
+            "ahqaf": 46, "al-ahqaf": 46, "dunes": 46,
+            "muhammad": 47,
+            "fath": 48, "al-fath": 48, "victory": 48,
+            "hujurat": 49, "al-hujurat": 49, "rooms": 49,
+            "qaf": 50,
+            "dhariyat": 51, "adh-dhariyat": 51, "winds": 51,
+            "tur": 52, "at-tur": 52, "mount": 52,
+            "najm": 53, "an-najm": 53, "star": 53,
+            "qamar": 54, "al-qamar": 54, "moon": 54,
+            "rahman": 55, "ar-rahman": 55, "merciful": 55,
+            "waqiah": 56, "al-waqiah": 56, "event": 56,
+            "hadid": 57, "al-hadid": 57, "iron": 57,
+            "mujadilah": 58, "al-mujadilah": 58, "pleading": 58,
+            "hashr": 59, "al-hashr": 59, "exile": 59,
+            "mumtahanah": 60, "al-mumtahanah": 60, "examined": 60,
+            "saff": 61, "as-saff": 61, "ranks": 61,
+            "jumuah": 62, "al-jumuah": 62, "friday": 62,
+            "munafiqun": 63, "al-munafiqun": 63, "hypocrites": 63,
+            "taghabun": 64, "at-taghabun": 64, "mutual": 64,
+            "talaq": 65, "at-talaq": 65, "divorce": 65,
+            "tahrim": 66, "at-tahrim": 66, "prohibition": 66,
+            "mulk": 67, "al-mulk": 67, "sovereignty": 67,
+            "qalam": 68, "al-qalam": 68, "pen": 68,
+            "haqqah": 69, "al-haqqah": 69, "reality": 69,
+            "maarij": 70, "al-maarij": 70, "ways": 70,
+            "nuh": 71, "noah": 71,
+            "jinn": 72, "al-jinn": 72,
+            "muzzammil": 73, "al-muzzammil": 73, "wrapped": 73,
+            "muddaththir": 74, "al-muddaththir": 74, "cloaked": 74,
+            "qiyamah": 75, "al-qiyamah": 75, "resurrection": 75,
+            "insan": 76, "al-insan": 76, "man": 76,
+            "mursalat": 77, "al-mursalat": 77, "sent": 77,
+            "naba": 78, "an-naba": 78, "news": 78,
+            "naziat": 79, "an-naziat": 79, "pluckers": 79,
+            "abasa": 80, "he": 80,
+            "takwir": 81, "at-takwir": 81, "overthrowing": 81,
+            "infitar": 82, "al-infitar": 82, "cleaving": 82,
+            "mutaffifin": 83, "al-mutaffifin": 83, "defrauding": 83,
+            "inshiqaq": 84, "al-inshiqaq": 84, "splitting": 84,
+            "buruj": 85, "al-buruj": 85, "stars": 85,
+            "tariq": 86, "at-tariq": 86, "morning": 86,
+            "ala": 87, "al-ala": 87, "most": 87,
+            "ghashiyah": 88, "al-ghashiyah": 88, "overwhelming": 88,
+            "fajr": 89, "al-fajr": 89, "dawn": 89,
+            "balad": 90, "al-balad": 90, "city": 90,
+            "shams": 91, "ash-shams": 91, "sun": 91,
+            "layl": 92, "al-layl": 92, "night": 92,
+            "duha": 93, "ad-duha": 93, "morning": 93,
+            "sharh": 94, "ash-sharh": 94, "relief": 94,
+            "tin": 95, "at-tin": 95, "fig": 95,
+            "alaq": 96, "al-alaq": 96, "clot": 96,
+            "qadr": 97, "al-qadr": 97, "power": 97,
+            "bayyinah": 98, "al-bayyinah": 98, "evidence": 98,
+            "zalzalah": 99, "az-zalzalah": 99, "earthquake": 99,
+            "adiyat": 100, "al-adiyat": 100, "chargers": 100,
+            "qariah": 101, "al-qariah": 101, "calamity": 101,
+            "takathur": 102, "at-takathur": 102, "rivalry": 102,
+            "asr": 103, "al-asr": 103, "time": 103,
+            "humazah": 104, "al-humazah": 104, "slanderer": 104,
+            "fil": 105, "al-fil": 105, "elephant": 105,
+            "quraysh": 106, "quraish": 106,
+            "maun": 107, "al-maun": 107, "assistance": 107,
+            "kawthar": 108, "al-kawthar": 108, "abundance": 108,
+            "kafirun": 109, "al-kafirun": 109, "disbelievers": 109,
+            "nasr": 110, "an-nasr": 110, "help": 110,
+            "masad": 111, "al-masad": 111, "palm": 111,
+            "ikhlas": 112, "al-ikhlas": 112, "sincerity": 112,
+            "falaq": 113, "al-falaq": 113, "daybreak": 113,
+            "nas": 114, "an-nas": 114, "people": 114
+        }
+        
+        surah_number = surah_mapping.get(surah_name)
+        if not surah_number:
+            return self._generate_error_response(user_input, f"I couldn't identify Surah '{surah_name}'. Please check the spelling or try the Surah number (1-114).")
+        
+        # For "best" or "famous" verse requests, return well-known verses
+        if request_type == "best":
+            famous_verses = self._get_famous_verses_from_surah(surah_number)
+            if famous_verses:
+                verse_ref = famous_verses[0]  # Get the first famous verse
+                return self._get_specific_verse_with_context(verse_ref["surah"], verse_ref["ayah"], user_input, f"Famous verse from Surah {surah_name.title()}")
+        
+        # For general requests, get the first verse as an example
+        return self._get_specific_verse_with_context(surah_number, 1, user_input, f"Opening verse of Surah {surah_name.title()}")
+    
+    def _get_famous_verses_from_surah(self, surah_number: int) -> list:
+        """Get famous verses from specific Surahs."""
+        famous_verses_by_surah = {
+            2: [{"surah": 2, "ayah": 255}],  # Ayatul Kursi
+            18: [{"surah": 18, "ayah": 10}],  # Cave story
+            67: [{"surah": 67, "ayah": 2}],   # Mulk
+            112: [{"surah": 112, "ayah": 1}], # Ikhlas
+            1: [{"surah": 1, "ayah": 1}],     # Fatiha
+            36: [{"surah": 36, "ayah": 1}],   # Yasin
+            55: [{"surah": 55, "ayah": 13}],  # Rahman
+            # Add more famous verses as needed
+        }
+        
+        return famous_verses_by_surah.get(surah_number, [{"surah": surah_number, "ayah": 1}])
+    
+    def _get_specific_verse_with_context(self, surah: int, ayah: int, user_input: str, context: str) -> str:
+        """Get a specific verse with proper formatting and context."""
+        try:
+            verse_data = self.quran_service.get_verse_by_reference(surah, ayah)
+            
+            if verse_data and verse_data.get('success'):
+                if not self.llm:
+                    return self._format_verse_directly(verse_data, context)
+                
+                # Use LLM to provide better context and formatting
+                prompt = f"""TASK: Present this Quranic verse beautifully with context.
+
+USER REQUEST: "{user_input}"
+CONTEXT: {context}
+
+VERSE DATA:
+- Surah: {verse_data.get('surah_name_english', 'Unknown')} (Surah {verse_data.get('surah', 'Unknown')})
+- Verse: {verse_data.get('ayah', 'Unknown')}
+- Arabic: {verse_data.get('arabic', 'Not available')}
+- Translation: {verse_data.get('translation', 'Not available')}
+- Revelation Type: {verse_data.get('revelation_type', 'Unknown')}
+
+RESPONSE GUIDELINES:
+1. Start with appropriate Islamic greeting
+2. Present the verse with beautiful formatting
+3. Include both Arabic text and English translation
+4. Add brief context about why this verse is significant
+5. Use proper Islamic formatting with emojis
+6. Mention the authentic source (Al-Quran Cloud API)
+7. End with Islamic blessing
+8. Keep response focused and respectful
+
+Provide a beautiful and informative response."""
+
+                response = self.llm.invoke(prompt)
+                return response.content
+            else:
+                return self._generate_error_response(user_input, f"I couldn't retrieve verse {surah}:{ayah}. Please try again.")
+                
+        except Exception as e:
+            return self._generate_error_response(user_input, f"Error retrieving verse: {str(e)}")
+    
+    def _format_verse_directly(self, verse_data: Dict[str, Any], context: str) -> str:
+        """Format verse directly when LLM is not available."""
+        return f"""🌟 **{context}**
+
+📖 **{verse_data.get('surah_name_english', 'Surah')} ({verse_data.get('surah', '')}:{verse_data.get('ayah', '')})**
+
+🔤 **Arabic:**
+{verse_data.get('arabic', 'Arabic text not available')}
+
+📝 **Translation:**
+{verse_data.get('translation', 'Translation not available')}
+
+✨ **Source:** Al-Quran Cloud API
+🤲 May Allah increase our understanding of His words."""
+    
     def _handle_surah_request(self, user_input: str) -> str:
         """Handle requests for Surah explanations and information."""
         # Extract surah identifier from user input
@@ -56,7 +294,16 @@ class VerseFinderAgent:
             return self._generate_error_response(user_input, "I couldn't identify which Surah you're asking about. Please specify the Surah name or number.")
         
         try:
-            surah_info = self.quran_service.get_surah_info(surah_identifier)
+            # Try to get surah by name first, then by number
+            if surah_identifier.isdigit():
+                surah_number = int(surah_identifier)
+                if 1 <= surah_number <= 114:
+                    surah_info = self.quran_service.get_complete_surah(surah_number)
+                else:
+                    return self._generate_error_response(user_input, f"Invalid Surah number {surah_identifier}. Please use a number between 1 and 114.")
+            else:
+                surah_info = self.quran_service.search_surah_by_name(surah_identifier)
+            
             if surah_info and surah_info.get('success'):
                 return self._generate_surah_response_with_llm(user_input, surah_info)
             else:
@@ -185,21 +432,25 @@ This Surah contains {total_verses} verses and was revealed in {surah_data.get('r
             if 1 <= num <= 114:  # Valid Surah numbers
                 return str(num)
         
-        # Extract word patterns for surah names
+        # Extract word patterns for surah names - improved to handle more cases
         patterns = [
-            r'(?:surah|chapter|sura)\s+([a-z-]+)',
-            r'explain\s+(?:surah\s+)?([a-z-]+)',
-            r'tell\s+me\s+about\s+(?:surah\s+)?([a-z-]+)',
-            r'([a-z-]+)\s+(?:surah|chapter)',
-            r'^([a-z-]+)$'  # Single word that might be a surah name
+            r'(?:surah|chapter|sura)\s+([a-z-]+)',           # "surah fatiha"
+            r'explain\s+(?:surah\s+)?([a-z-]+)',            # "explain fatiha" 
+            r'tell\s+me\s+about\s+(?:surah\s+)?([a-z-]+)',  # "tell me about fatiha"
+            r'([a-z-]+)\s+(?:surah|chapter)',               # "fatiha surah"
+            r'^([a-z-]+)(?:\s|$)',                          # Word at start (improved)
+            r'\b([a-z]{4,})\b'                              # Any substantial word (4+ chars)
         ]
         
         for pattern in patterns:
             match = re.search(pattern, text_clean)
             if match:
                 potential_name = match.group(1).strip()
-                if len(potential_name) > 2:  # Avoid very short matches
-                    return potential_name
+                if len(potential_name) > 3:  # Avoid very short matches
+                    # Skip common words that aren't Surah names
+                    skip_words = {'arabic', 'english', 'translation', 'with', 'and', 'the', 'in', 'from', 'complete', 'full', 'verses'}
+                    if potential_name not in skip_words:
+                        return potential_name
         
         return None
     
