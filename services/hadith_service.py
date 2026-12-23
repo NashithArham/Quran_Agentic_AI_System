@@ -1,15 +1,16 @@
 """
-Hadith Service using authentic hadith collections
-Provides access to verified hadith from major collections
+Hadith service: placeholder, not connected to a hadith collection yet.
+
+The lookup methods define the interface, but the two mappings they read are empty.
+Set is_connected to True once a real source, such as the Sunnah.com API, is in place.
 """
 
 from typing import Dict, Any
 
 class HadithService:
-    """Service for fetching authentic hadith."""
+    """Interface for looking up hadith. No source is connected yet."""
     
-    def __init__(self):
-        pass
+    is_connected = False
     
     def get_hadith_by_topic_and_collection(self, topic: str, collection: str) -> Dict[str, Any]:
         """Get hadith from specific collection for a topic."""

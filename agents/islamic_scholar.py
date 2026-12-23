@@ -1,11 +1,18 @@
 """
-Islamic Scholar Agent - Using Authentic Hadith API
-Provides comprehensive Islamic knowledge from verified sources
+Islamic Scholar agent: answers general questions about Islam with the language model.
+
+The hadith lookup is not connected to a source yet (see services/hadith_service.py).
+Until it is, the agent says so instead of letting the model make up a hadith.
 """
 
 from typing import Dict, Any
 from core.state_manager import AppState
 from services.hadith_service import HadithService
+
+NO_HADITH_SOURCE = (
+    "I can't quote a hadith yet, because this app isn't connected to a hadith collection. "
+    "Please look it up at sunnah.com, where you can check the wording, source and grading."
+)
 
 class IslamicScholarAgent:
     """Agent for providing authentic Islamic knowledge and guidance."""
@@ -29,6 +36,9 @@ class IslamicScholarAgent:
     def process(self, user_input: str, state: AppState) -> str:
         """Process Islamic knowledge requests with strict source adherence."""
         user_input_lower = user_input.lower()
+        
+        if self._asks_for_hadith(user_input_lower) and not self.hadith_service.is_connected:
+            return NO_HADITH_SOURCE
         
         try:
             # Check for specific hadith collection requests (Bukhari, Muslim, etc.)
@@ -54,6 +64,12 @@ class IslamicScholarAgent:
             
         except Exception as e:
             return f"I apologize, I encountered an error while providing Islamic knowledge: {str(e)}. Please try asking about a specific Islamic topic."
+    
+    def _asks_for_hadith(self, text: str) -> bool:
+        """True if the user wants a hadith or names a hadith collection."""
+        named = self._extract_specific_collection(text)
+        # "muslim" alone usually means a person, not the collection Sahih Muslim.
+        return "hadith" in text or "sunnah" in text or named not in (None, "muslim") or "sahih muslim" in text
     
     def _extract_specific_collection(self, text: str) -> str:
         """Extract specific hadith collection requests from user input."""
@@ -254,6 +270,7 @@ RESPONSE GUIDELINES:
 5. Connect to broader Islamic principles when relevant to their question
 6. If uncertain about specifics, recommend consulting scholars
 7. Focus on mainstream Islamic understanding
+8. Do not quote or cite any hadith, because no hadith source is connected
 
 RESPONSE FORMAT:
 - Start with "Assalamu alaikum" greeting
@@ -264,7 +281,7 @@ END YOUR RESPONSE WITH:
 ---
 Please tell me how I can help you further! I can:
 - Provide more detailed explanations on specific aspects
-- Share relevant Quranic verses or authentic hadiths
+- Share relevant Quranic verses
 - Discuss practical applications in daily life
 - Answer related Islamic questions
 - Connect you with other Islamic topics

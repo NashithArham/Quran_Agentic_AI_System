@@ -46,11 +46,6 @@ def run_demo():
             "category": "📚 Islamic Knowledge",
             "query": "What are the Five Pillars of Islam?",
             "description": "Fundamental Islamic teachings"
-        },
-        {
-            "category": "🔍 Hadith Search",
-            "query": "Give me a hadith about prayer importance",
-            "description": "Authentic hadith collection"
         }
     ]
     

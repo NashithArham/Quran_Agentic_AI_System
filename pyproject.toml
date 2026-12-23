@@ -1,7 +1,7 @@
 [project]
 name = "quranapp-multiagent-ai"
 version = "0.1.0"
-description = "Add your description here"
+description = "Chat app that routes questions about Islam to four specialised agents"
 readme = "README.md"
 requires-python = ">=3.11"
 dependencies = [

@@ -1,6 +1,7 @@
 """
-Supervisor Agent - Month 1 Implementation
-Routes user requests to appropriate agents
+Supervisor: sends each question to one of four agents.
+
+The routing uses weighted keyword patterns, not a language model.
 """
 
 import re
@@ -17,6 +18,9 @@ from agents.dua_helper import DuaHelperAgent
 # Load environment variables from .env file
 load_dotenv()
 
+# Groq retires models regularly. Set GROQ_MODEL in .env to use another one.
+DEFAULT_MODEL = "openai/gpt-oss-20b"
+
 class QuranAppSupervisor:
     """Main supervisor that routes requests to appropriate agents."""
     
@@ -29,7 +33,7 @@ class QuranAppSupervisor:
             print("⚠️  Warning: GROQ_API_KEY not found. Using demo mode.")
             self.llm = None
         else:
-            self.llm = ChatGroq(api_key=api_key, model="llama3-8b-8192")
+            self.llm = ChatGroq(api_key=api_key, model=os.getenv("GROQ_MODEL", DEFAULT_MODEL))
         
         # Initialize agents
         self.agents = {

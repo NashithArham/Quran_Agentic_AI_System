@@ -1,7 +1,8 @@
-langchain-groq==0.3.6          
-langchain-core==0.3.72        
-langgraph==0.6.1               
+langchain-groq==0.3.6
+langchain-core==0.3.72
+langgraph==0.6.1
 streamlit==1.47.1
-requests==2.32.4               
-python-dotenv==1.1.1           
-typing-extensions==4.14.1      
+requests==2.32.4
+python-dotenv==1.1.1
+typing-extensions==4.14.1
+pytest>=8.0
