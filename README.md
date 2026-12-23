@@ -28,7 +28,7 @@ flowchart LR
 |---|---|
 | Verse finder | [Al-Quran Cloud](https://alquran.cloud/api) |
 | Prayer assistant | [Aladhan](https://aladhan.com/prayer-times-api) |
-| Dua helper | Quran verses found by keyword through Al-Quran Cloud |
+| Dua helper | A list of supplications in the Quran, with text from Al-Quran Cloud |
 | Islamic scholar | The language model's own knowledge |
 
 ## Limits
@@ -37,9 +37,13 @@ flowchart LR
   told not to quote any, because a made-up hadith would be worse than none.
 - **General answers have no source.** The scholar agent relies on the language model and can be wrong.
   Please check religious questions with a qualified person.
-- **The dua helper searches the Quran by keyword.** It doesn't use a checked collection of supplications.
+- **The dua helper knows 12 verses.** Supplications from hadith, such as those for eating or sleeping, are
+  missing.
+- **Counting covers the English translation.** "How often is Musa mentioned?" gives the number of verses that
+  contain "Moses", which isn't the same as counting the Arabic text.
 - **Keyword routing is simple.** Unusual wording can send a question to the wrong agent.
-- **London is the default city** for prayer times if the question doesn't name one the app knows.
+- **Prayer times and Qibla work for a fixed list of cities.** Without a city, the app uses London. If it doesn't
+  know the city, it says so.
 
 Next steps: connect a hadith API, and compare the keyword routing with a language model on a set of labelled
 questions.

@@ -44,22 +44,9 @@ class VerseFinderAgent:
             if verse_ref:
                 return self._handle_verse_request(user_input, verse_ref)
             
-            # 6. Check for famous verses by searching rather than hardcoding
-            if "ayat" in user_input_lower or "kursi" in user_input_lower:
-                # Use API search instead of hardcoded reference
-                search_result = self.quran_service.search_verses("throne")
-                if search_result and search_result.get('success') and search_result.get('results'):
-                    # Find the first result that mentions Allah's throne/kursi
-                    for result in search_result['results']:
-                        translation = result.get('translation', '').lower()
-                        if 'throne' in translation or 'kursi' in translation:
-                            verse_ref = {
-                                "surah": result.get('surah_number'),
-                                "ayah": result.get('verse_number')
-                            }
-                            return self._handle_verse_request(user_input, verse_ref)
-                # Fallback if search doesn't work
-                return self._handle_keyword_search("throne Allah")
+            # 6. Ayat al-Kursi is verse 2:255
+            if "kursi" in user_input_lower:
+                return self._handle_verse_request(user_input, {"surah": 2, "ayah": 255})
             
             # 7. Search by keyword using API
             return self._handle_keyword_search(user_input)
@@ -357,8 +344,8 @@ Provide a helpful and accurate comparison."""
 
 USER REQUEST: "{user_input}"
 SEARCH TERM: "{term}"
-TOTAL MENTIONS FOUND: {total_count}
-VERSES FOUND: {len(verses_found)}
+WORD COUNTED: "{count_data.get('counted_word', term)}"
+VERSES CONTAINING IT IN THE ENGLISH TRANSLATION: {total_count}
 
 SAMPLE VERSES (from API):
 {sample_verses}
@@ -399,7 +386,7 @@ Provide a helpful and accurate counting response."""
         
         response = f"""📊 **Counting Results for "{term}"**
 
-🔢 **Total mentions found:** {total_count} verses
+🔢 **Verses with "{count_data.get('counted_word', term)}" in the English translation:** {total_count}
 📖 **Source:** Al-Quran Cloud API search
 
 """
@@ -690,7 +677,7 @@ Keep response focused, respectful, and directly addressing their request."""
 USER REQUEST: "{user_input}"
 
 AUTHENTIC SURAH DATA (Al-Quran Cloud API):
-Name: {surah_data.get('surah_name_english', 'Unknown')} ({surah_data.get('surah_name_arabic', 'Unknown')})
+Name: {surah_data.get('surah_name_english', 'Unknown')} ({surah_data.get('surah_name', 'Unknown')})
 Number: {surah_data.get('surah_number', 'Unknown')}
 Total Verses: {total_verses}
 Revelation Type: {surah_data.get('revelation_type', 'Unknown')}
@@ -1012,11 +999,6 @@ Format the response beautifully with proper sections and Islamic formatting."""
                 if search_result and search_result.get('success') and search_result.get('results'):
                     return self._generate_search_response_with_llm(user_input, search_result)
             
-            # If no results found with search, try specific verse lookups for known topics
-            specific_verse = self._get_topic_specific_verse(user_input, search_keywords)
-            if specific_verse:
-                return specific_verse
-            
             # If no results found, try alternative keywords
             return self._generate_no_results_response(user_input, search_keywords[0])
             
@@ -1045,8 +1027,8 @@ Format the response beautifully with proper sections and Islamic formatting."""
         # Check for topic matches first (enhanced detection)
         for topic, keywords in topic_mappings.items():
             topic_words = topic.split()
-            # Check if any topic words appear in the input
-            if any(word in user_input_lower for word in topic_words):
+            # Check if all topic words appear in the input
+            if all(word in user_input_lower.split() for word in topic_words):
                 return keywords
             
             # Also check for related concepts
@@ -1060,7 +1042,7 @@ Format the response beautifully with proper sections and Islamic formatting."""
         stop_words = {
             'show', 'me', 'find', 'verse', 'about', 'the', 'a', 'an', 'verses', 
             'in', 'quran', 'from', 'give', 'tell', 'what', 'how', 'when', 'where',
-            'like', 'such', 'as', 'should', 'would', 'could', 'is', 'are', 'was',
+            'and', 'for', 'with', 'like', 'such', 'as', 'should', 'would', 'could', 'is', 'are', 'was',
             'were', 'be', 'been', 'being', 'have', 'has', 'had', 'do', 'does', 'did'
         }
         
@@ -1083,37 +1065,6 @@ Format the response beautifully with proper sections and Islamic formatting."""
                 general_keywords.append(keyword)
         
         return priority_keywords + general_keywords if priority_keywords else general_keywords
-    
-    def _get_topic_specific_verse(self, user_input: str, keywords: list) -> str:
-        """Get specific verses for certain topics using API search (no hardcoded references)."""
-        user_input_lower = user_input.lower()
-        
-        # For creation/universe topics, use keyword-based API search
-        creation_topics = ["creation", "universe", "big bang", "cosmos", "heavens", "earth"]
-        if any(topic in user_input_lower for topic in creation_topics):
-            # Search for verses related to creation using multiple relevant keywords
-            creation_keywords = ["creation", "heavens", "earth", "universe", "created", "made"]
-            
-            for keyword in creation_keywords:
-                try:
-                    search_result = self.quran_service.search_verses(keyword)
-                    if search_result and search_result.get('success') and search_result.get('results'):
-                        # Return the first relevant result from API search
-                        first_result = search_result['results'][0]
-                        verse_data = {
-                            'success': True,
-                            'translation': first_result.get('translation'),
-                            'arabic': first_result.get('arabic'),
-                            'surah_number': first_result.get('surah_number'),
-                            'verse_number': first_result.get('verse_number'),
-                            'surah_name_english': first_result.get('surah_name'),
-                            'reference': first_result.get('reference')
-                        }
-                        return self._generate_verse_response_with_authentic_data(user_input, verse_data)
-                except Exception:
-                    continue
-        
-        return None
     
     def _generate_search_response_with_llm(self, user_input: str, search_result: Dict[str, Any]) -> str:
         """Generate search results response using LLM."""
@@ -1229,21 +1180,16 @@ Provide comprehensive and encouraging guidance."""
             return self._show_help()
     
     def _format_verse_response(self, verse_data: Dict[str, Any]) -> str:
-        """Format single verse response with exact Arabic text and translation."""
-        verse_info = verse_data.get('verse_info', {})
-        
-        return f"""📖 **{verse_info.get('surah_name_english', 'Surah')} ({verse_info.get('surah_number', '')}:{verse_info.get('verse_number', '')})**
+        """Show a verse and its translation without the language model."""
+        return f"""📖 **{verse_data['surah_name_english']} ({verse_data['reference']})**
 
-🔤 **Arabic (Authentic):**
-{verse_info.get('verse_arabic', 'Arabic text not available')}
+🔤 **Arabic:**
+{verse_data['arabic']}
 
-📝 **Translation:**
-{verse_info.get('verse_translation', 'Translation not available')}
+📝 **Translation (Saheeh International):**
+{verse_data['translation']}
 
-✨ **Source:** Al-Quran Cloud API - 100% authentic Quranic text
-🤲 May Allah increase our understanding of His words.
-
-💡 Ask if you need the meaning explained or want to know about the context of this verse."""
+✨ **Source:** Al-Quran Cloud API"""
     
     def _format_search_results(self, search_result: Dict[str, Any]) -> str:
         """Format keyword search results."""

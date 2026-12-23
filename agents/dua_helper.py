@@ -5,7 +5,7 @@ Pure API-based implementation with LLM response generation.
 
 import re
 from typing import Dict, Any, Optional
-from services.dua_service import DuaService
+from services.dua_service import QURANIC_DUAS, DuaService
 
 
 class DuaHelperAgent:
@@ -304,7 +304,7 @@ OUTPUT EXACTLY THIS FORMAT (copy the structure):
 ---
 
 Please tell me how I can help you further! I can:
-- Provide more duas for similar situations
+- Show duas for other topics
 - Explain the pronunciation or meaning in detail
 - Share related Islamic guidance
 - Help you find verses from the Quran
@@ -352,7 +352,7 @@ This dua can be recited {dua_data.get('situation', 'in various situations')}.
 ---
 
 Please tell me how I can help you further! I can:
-- Provide more duas for similar situations
+- Show duas for other topics
 - Share related Islamic guidance
 - Help you find verses from the Quran
 - Assist with other Islamic questions
@@ -363,7 +363,7 @@ May Allah accept your supplication."""
         """Handle when a category is not found in the service with structured formatting."""
         return f"""## Dua Category Not Found
 
-I apologize, I couldn't find authentic duas for the category **"{category}"** in our verified database.
+I don't have a dua for **"{category}"** yet.
 
 {self._show_available_categories()}
 
@@ -372,48 +372,32 @@ I apologize, I couldn't find authentic duas for the category **"{category}"** in
 May Allah guide us to the right supplications and accept our duas."""
     
     def _show_available_categories(self) -> str:
-        """Show available dua categories with structured formatting."""
-        return """## Available Dua Categories
+        """List the topics that have a supplication."""
+        topics = "\n".join(f"- {topic.title()}" for topic in QURANIC_DUAS)
+        return f"""## Available topics
 
-I can help you find authentic duas from Islamic sources for these situations:
+{topics}
 
-**Common Categories:**
-- **Travel** - "Dua for traveling" or "Journey dua"
-- **Food** - "Before eating dua" or "Food blessing"
-- **Forgiveness** - "Istighfar" or "Forgiveness dua"
-- **Guidance** - "Dua for guidance" or "Right path"
-- **Protection** - "Protection dua" or "Safety prayer"
-- **Morning** - "Morning dhikr" or "Fajr remembrance"
-- **Evening** - "Evening dhikr" or "Night prayers"
-- **Gratitude** - "Thank you dua" or "Alhamdulillah"
-- **Health** - "Healing dua" or "When sick"
-- **Study** - "Before exam dua" or "Knowledge prayer"
+For example: "I need a dua for traveling" or "Show me a dua for forgiveness".
 
-**How to Request:**
-- "I need a dua for traveling"
-- "Show me forgiveness dua"
-- "What to say before eating?"
-- "Morning remembrance duas"
-
-All duas are from authentic Islamic sources with proper references.
-May Allah accept all our supplications."""
+All of these are supplications from the Quran. Duas from hadith, such as those for
+eating, sleeping or entering a mosque, aren't included yet."""
     
     def _get_general_help(self) -> str:
         """Provide general help about dua requests with structured formatting."""
         categories_help = self._show_available_categories()
         return f"""## Islamic Dua Assistant
 
-I can help you find authentic duas from Islamic sources for various situations.
+I can show you supplications from the Quran for various situations.
 
 **How to Ask for Duas:**
 - "I need a dua for sadness"
 - "Dua for protection"
 - "What should I say before traveling?"
-- "Show me morning remembrance"
 
 {categories_help}
 
-Please let me know what specific dua you're looking for, and I'll provide it from authentic Islamic sources."""
+Please let me know which topic you're looking for."""
 
     def can_handle(self, user_input: str) -> bool:
         """Check if this agent can handle the user's request."""

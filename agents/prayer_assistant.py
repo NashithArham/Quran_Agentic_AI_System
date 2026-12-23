@@ -3,10 +3,14 @@ Prayer Assistant Agent - Using Authentic Aladhan API
 Provides accurate prayer times and Islamic calendar information
 """
 
-from typing import Dict, Any
-from datetime import datetime
+import re
+from typing import Dict, Any, Optional
 from core.state_manager import AppState
 from services.prayer_service import PrayerTimesService
+
+# Words that can follow "in" or "for" but aren't places
+NOT_A_CITY = {"islam", "ramadan", "fajr", "dhuhr", "asr", "maghrib", "isha", "salah", "muslims"}
+
 
 class PrayerAssistantAgent:
     """Agent for prayer-related assistance using authentic APIs."""
@@ -18,6 +22,13 @@ class PrayerAssistantAgent:
     def process(self, user_input: str, state: AppState) -> str:
         """Process prayer-related requests using authentic API data."""
         user_input_lower = user_input.lower()
+        
+        unknown_city = self._find_unknown_city(user_input)
+        if unknown_city:
+            return (
+                f"I don't know {unknown_city} yet, so I can't give you reliable prayer times or a Qibla direction. "
+                "Please try the nearest large city."
+            )
         
         try:
             # Determine what type of prayer request this is
@@ -99,6 +110,15 @@ class PrayerAssistantAgent:
         """Handle Hijri date requests."""
         return "🗓️ Hijri calendar information coming soon! Currently focusing on prayer times and Qibla direction from authentic sources."
     
+    def _find_unknown_city(self, user_input: str) -> Optional[str]:
+        """Return a place the user names that isn't in the city list, or None."""
+        match = re.search(r"\b(?:in|from|for)\s+([A-Z][\w'-]+(?:\s+[A-Z][\w'-]+)*)", user_input)
+        if not match or match.group(1).lower() in NOT_A_CITY:
+            return None
+        place = match.group(1)
+        found = self._extract_location_from_input(place)["city"]
+        return place if found == "London" and "london" not in place.lower() else None
+    
     def _extract_location_from_input(self, user_input: str) -> Dict[str, str]:
         """Extract city and country from user input."""
         user_input_lower = user_input.lower()
@@ -148,6 +168,10 @@ class PrayerAssistantAgent:
             'marseille': {'city': 'Marseille', 'country': 'FR'},
             'berlin': {'city': 'Berlin', 'country': 'DE'},
             'cologne': {'city': 'Cologne', 'country': 'DE'},
+            'marburg': {'city': 'Marburg', 'country': 'DE'},
+            'frankfurt': {'city': 'Frankfurt', 'country': 'DE'},
+            'munich': {'city': 'Munich', 'country': 'DE'},
+            'hamburg': {'city': 'Hamburg', 'country': 'DE'},
             'amsterdam': {'city': 'Amsterdam', 'country': 'NL'},
             'rotterdam': {'city': 'Rotterdam', 'country': 'NL'},
             'stockholm': {'city': 'Stockholm', 'country': 'SE'},
@@ -256,11 +280,36 @@ class PrayerAssistantAgent:
                 'ankara': {'lat': 39.9334, 'lon': 32.8597},
                 'tehran': {'lat': 35.6892, 'lon': 51.3890},
                 'doha': {'lat': 25.2760, 'lon': 51.5200},
-                'abu dhabi': {'lat': 24.2539, 'lon': 54.3773},
+                'abu dhabi': {'lat': 24.4539, 'lon': 54.3773},
                 'kuwait city': {'lat': 29.3759, 'lon': 47.9774},
                 'casablanca': {'lat': 33.5731, 'lon': -7.5898},
                 'tunis': {'lat': 36.8065, 'lon': 10.1815},
-                'algiers': {'lat': 36.7538, 'lon': 3.0588}
+                'algiers': {'lat': 36.7538, 'lon': 3.0588},
+                'islamabad': {'lat': 33.6844, 'lon': 73.0479},
+                'bangalore': {'lat': 12.9716, 'lon': 77.5946},
+                'chennai': {'lat': 13.0827, 'lon': 80.2707},
+                'hyderabad': {'lat': 17.3850, 'lon': 78.4867},
+                'pune': {'lat': 18.5204, 'lon': 73.8567},
+                'kolkata': {'lat': 22.5726, 'lon': 88.3639},
+                'ahmedabad': {'lat': 23.0225, 'lon': 72.5714},
+                'lucknow': {'lat': 26.8467, 'lon': 80.9462},
+                'kanpur': {'lat': 26.4499, 'lon': 80.3319},
+                'manchester': {'lat': 53.4808, 'lon': -2.2426},
+                'birmingham': {'lat': 52.4862, 'lon': -1.8904},
+                'marseille': {'lat': 43.2965, 'lon': 5.3698},
+                'berlin': {'lat': 52.5200, 'lon': 13.4050},
+                'cologne': {'lat': 50.9375, 'lon': 6.9603},
+                'marburg': {'lat': 50.8100, 'lon': 8.7708},
+                'frankfurt': {'lat': 50.1109, 'lon': 8.6821},
+                'munich': {'lat': 48.1351, 'lon': 11.5820},
+                'hamburg': {'lat': 53.5511, 'lon': 9.9937},
+                'amsterdam': {'lat': 52.3676, 'lon': 4.9041},
+                'rotterdam': {'lat': 51.9244, 'lon': 4.4777},
+                'stockholm': {'lat': 59.3293, 'lon': 18.0686},
+                'oslo': {'lat': 59.9139, 'lon': 10.7522},
+                'copenhagen': {'lat': 55.6761, 'lon': 12.5683},
+                'montreal': {'lat': 45.5017, 'lon': -73.5673},
+                'vancouver': {'lat': 49.2827, 'lon': -123.1207},
             }
             
             city_key = city_lower
@@ -268,22 +317,10 @@ class PrayerAssistantAgent:
                 coords = city_coordinates[city_key]
                 lat, lon = coords['lat'], coords['lon']
             else:
-                # Try to get coordinates from prayer times API as fallback
-                try:
-                    prayer_data = self.prayer_service.get_prayer_times_by_city(city, country)
-                    if prayer_data and prayer_data.get("success"):
-                        coordinates = prayer_data.get("coordinates", {})
-                        lat = coordinates.get("latitude")
-                        lon = coordinates.get("longitude")
-                        if lat is None or lon is None:
-                            # Default to London if coordinates not available
-                            lat, lon = 51.5074, -0.1278
-                    else:
-                        # Default to London if city not found
-                        lat, lon = 51.5074, -0.1278
-                except Exception:
-                    # Default to London on any error
-                    lat, lon = 51.5074, -0.1278
+                # The prayer times API returns placeholder coordinates for city
+                # searches, so there is no safe way to guess. A wrong Qibla is
+                # worse than none.
+                return None
             
             qibla_data = self.prayer_service.get_qibla_direction(lat, lon)
             if qibla_data and qibla_data.get("success"):

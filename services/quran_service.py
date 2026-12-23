@@ -73,7 +73,7 @@ class QuranService:
             if translation is None:
                 translation = self.default_translation
             
-            url = f"{self.base_url}/search/{keyword}/{translation}"
+            url = f"{self.base_url}/search/{keyword}/all/{translation}"
             response = requests.get(url, timeout=self.timeout)
             response.raise_for_status()
             
@@ -88,7 +88,6 @@ class QuranService:
                             'surah': match['surah']['number'],
                             'ayah': match['numberInSurah'],
                             'surah_name': match['surah']['englishName'],
-                            'arabic': match['text'] if 'text' in match else '',
                             'translation': match['text'],
                             'reference': f"{match['surah']['number']}:{match['numberInSurah']}"
                         })
@@ -343,60 +342,24 @@ class QuranService:
                 'error': f'Surah "{surah_name}" not found. Try: Mulk, Fatiha, Baqarah, etc.'
             }
     
-    def count_term_mentions(self, term: str, search_arabic: bool = True, search_translation: bool = True) -> Dict[str, Any]:
-        """Count how many times a term is mentioned in the Quran using API search."""
-        try:
-            results = {
-                'success': True,
-                'term': term,
-                'total_count': 0,
-                'verses_found': [],
-                'search_methods': []
-            }
-            
-            # Search in translations first (more reliable)
-            if search_translation:
-                search_result = self.search_verses_by_keyword(term)
-                if search_result and search_result.get('success'):
-                    translation_count = len(search_result.get('results', []))
-                    results['total_count'] += translation_count
-                    results['verses_found'].extend(search_result.get('results', []))
-                    results['search_methods'].append('translation')
-            
-            # Try alternative search terms for better coverage
-            alternative_terms = self._get_alternative_terms(term)
-            for alt_term in alternative_terms:
-                if alt_term != term:
-                    alt_result = self.search_verses_by_keyword(alt_term)
-                    if alt_result and alt_result.get('success'):
-                        # Add unique results only
-                        existing_refs = {v.get('reference', '') for v in results['verses_found']}
-                        for verse in alt_result.get('results', []):
-                            if verse.get('reference', '') not in existing_refs:
-                                results['verses_found'].append(verse)
-                                results['total_count'] += 1
-            
-            # Remove duplicates and sort
-            unique_verses = []
-            seen_refs = set()
-            for verse in results['verses_found']:
-                ref = verse.get('reference', '')
-                if ref and ref not in seen_refs:
-                    unique_verses.append(verse)
-                    seen_refs.add(ref)
-            
-            results['verses_found'] = unique_verses
-            results['total_count'] = len(unique_verses)
-            
-            return results
-            
-        except Exception as e:
-            return {
-                'success': False,
-                'error': f'Error counting term mentions: {str(e)}',
-                'term': term,
-                'total_count': 0
-            }
+    def count_term_mentions(self, term: str) -> Dict[str, Any]:
+        """Count the verses whose English translation contains a word.
+        
+        If the word itself isn't found, other names are tried, such as "Moses" for "Musa".
+        """
+        error = None
+        for word in [term] + [t for t in self._get_alternative_terms(term) if t != term.lower()]:
+            result = self.search_verses_by_keyword(word)
+            if result.get('success'):
+                return {
+                    'success': True,
+                    'term': term,
+                    'counted_word': word,
+                    'total_count': result['total_matches'],
+                    'verses_found': result['results']
+                }
+            error = result.get('error')
+        return {'success': False, 'term': term, 'total_count': 0, 'error': error}
     
     def _get_alternative_terms(self, term: str) -> list:
         """Get alternative search terms for better coverage (no hardcoding)."""
@@ -405,11 +368,11 @@ class QuranService:
         
         # Dynamic alternative generation based on common patterns - NO HARDCODED NAMES
         if 'musa' in term_lower or 'moses' in term_lower:
-            alternatives.extend(['musa', 'moses'])
+            alternatives.extend(['moses', 'musa'])
         elif 'isa' in term_lower or 'jesus' in term_lower:
-            alternatives.extend(['isa', 'jesus'])
+            alternatives.extend(['jesus', 'isa'])
         elif 'ibrahim' in term_lower or 'abraham' in term_lower:
-            alternatives.extend(['ibrahim', 'abraham'])
+            alternatives.extend(['abraham', 'ibrahim'])
         elif 'prophet' in term_lower:
             alternatives.extend(['messenger', 'rasul', 'nabi'])
         elif 'prayer' in term_lower:
@@ -417,4 +380,4 @@ class QuranService:
         elif 'god' in term_lower:
             alternatives.extend(['allah', 'lord', 'rabb'])
         
-        return list(set(alternatives))  # Remove duplicates
+        return list(dict.fromkeys(alternatives))  # Remove duplicates, keep the order
