@@ -1,6 +1,5 @@
 """
-Quran App Multi-Agent AI System - Month 1 Implementation
-A beginner-level implementation with core features a new developer would build.
+Terminal version of the Quran assistant: type a question, get an answer from one of four agents.
 """
 
 import asyncio

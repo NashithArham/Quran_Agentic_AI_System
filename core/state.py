@@ -1,6 +1,5 @@
 """
-State Management for Month 1 Quran App
-Simple state structure for beginner implementation
+State that the agents share while they answer a question.
 """
 from typing import Annotated, List, Dict, Optional
 from typing_extensions import TypedDict
@@ -8,12 +7,12 @@ from langgraph.graph.message import add_messages
 from langchain_core.messages import BaseMessage
 
 class QuranAppState(TypedDict):
-    """Simple state for Month 1 implementation"""
+    """Shared state for one conversation."""
     messages: Annotated[List[BaseMessage], add_messages]
     user_id: Optional[str]
     current_agent: Optional[str]
     
-    # Prayer tracking (Month 1 feature)
+    # Prayer tracking
     daily_prayers: Dict[str, bool]  # {"fajr": True, "dhuhr": False, ...}
     prayer_streak: int
     
